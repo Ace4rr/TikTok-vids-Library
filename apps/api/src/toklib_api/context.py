@@ -65,7 +65,9 @@ class AppContext:
         router = build_ai_router(settings, env)
 
         ingest_ctx = IngestContext(settings=settings, publish=hub.publish_threadsafe)
-        ai_ctx = AiContext(settings=settings, router=router, dictionary=dictionary, publish=hub.publish_threadsafe)
+        ai_ctx = AiContext(
+            settings=settings, router=router, dictionary=dictionary, publish=hub.publish_threadsafe
+        )
 
         ctx = cls(
             settings=settings,
@@ -93,7 +95,9 @@ class AppContext:
         """
         ini = Path("alembic.ini")
         if not ini.is_file():
-            log.warning("alembic.ini не найден — создаю схему через create_all (без истории миграций)")
+            log.warning(
+                "alembic.ini не найден — создаю схему через create_all (без истории миграций)"
+            )
             create_schema(self.engine)
         else:
             from alembic import command

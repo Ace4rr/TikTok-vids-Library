@@ -69,6 +69,14 @@ cd apps/web && npm install && npm run dev       # http://localhost:3000
 <details>
 <summary>Telegram-бот (канал приёма ссылок)</summary>
 
+В Docker Compose (профиль `tg`, нужен `TOKLIB_TG_BOT_TOKEN` в `.env`):
+
+```bash
+docker compose --profile tg up --build -d
+```
+
+Или из исходников:
+
 ```bash
 uv sync --all-packages --extra bot
 # в .env: TOKLIB_TG_BOT_TOKEN=<токен от @BotFather>, опционально TOKLIB_TG_ALLOWED=<id через запятую>

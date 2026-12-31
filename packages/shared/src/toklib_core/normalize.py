@@ -16,12 +16,15 @@ _URL_RE = re.compile(r"https?://[^\s<>\"']+")
 _TRAILING_PUNCT = ".,)];}>'\""
 
 # Канонические пути с id видео
-_ID_RES = [re.compile(p) for p in (
-    r"/video/(\d+)",
-    r"/photo/(\d+)",
-    r"/v/(\d+)",
-    r"/embed/v2/(\d+)",
-)]
+_ID_RES = [
+    re.compile(p)
+    for p in (
+        r"/video/(\d+)",
+        r"/photo/(\d+)",
+        r"/v/(\d+)",
+        r"/embed/v2/(\d+)",
+    )
+]
 _SHORT_PATH_RE = re.compile(r"^/t/([\w.-]+)")
 
 
@@ -52,7 +55,9 @@ def _host_allowed(host: str, extra: tuple[str, ...]) -> bool:
     host = host.lower().removeprefix("www.")
     if host == _TIKTOK_HOST or host.endswith("." + _TIKTOK_HOST):
         return True
-    return any(host == e.lower().removeprefix("www.") or host.endswith("." + e.lower()) for e in extra)
+    return any(
+        host == e.lower().removeprefix("www.") or host.endswith("." + e.lower()) for e in extra
+    )
 
 
 def parse_link(text: str, extra_hosts: tuple[str, ...] = ()) -> ParsedLink:

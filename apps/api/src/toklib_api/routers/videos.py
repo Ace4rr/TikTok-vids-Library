@@ -6,11 +6,13 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func as sa_func
+from sqlalchemy import or_
 from sqlalchemy.orm import joinedload
 from toklib_core import queue as job_queue
 from toklib_core import search as search_mod
 from toklib_core.db import (
     Analysis,
+    Embedding,
     Folder,
     InboxItem,
     Note,
@@ -41,6 +43,7 @@ from toklib_core.schemas import (
     TagOut,
     TranscriptOut,
     TranscriptPatchRequest,
+    VideoCountsOut,
     VideoDetail,
     VideoOut,
     VideoPage,
@@ -116,6 +119,9 @@ def list_videos(
     viewed: bool | None = None,
     favorite: bool | None = None,
     partial_ai: bool | None = None,
+    untagged: bool | None = None,
+    min_saves: int | None = None,
+    needs_attention: bool | None = None,
     q: str | None = None,
     sort: str = "saved_at",
     order: str = "desc",
@@ -125,7 +131,9 @@ def list_videos(
     """Лента с фильтрами (FR-3.4) и сортировками (FR-3.5)."""
     query = session.query(Video).filter(Video.deleted_at.is_(None))
     if folder_id is not None:
-        query = query.join(VideoFolder, VideoFolder.video_id == Video.id).filter(VideoFolder.folder_id == folder_id)
+        query = query.join(VideoFolder, VideoFolder.video_id == Video.id).filter(
+            VideoFolder.folder_id == folder_id
+        )
     if tag:
         query = (
             query.join(VideoTag, VideoTag.video_id == Video.id)
@@ -146,6 +154,20 @@ def list_videos(
         query = query.filter(Video.favorite == favorite)
     if partial_ai is not None:
         query = query.filter(Video.partial_ai == partial_ai)
+    if untagged is True:
+        query = query.filter(~Video.tag_rows.any())
+    elif untagged is False:
+        query = query.filter(Video.tag_rows.any())
+    if min_saves is not None:
+        query = query.filter(Video.save_count >= min_saves)
+    if needs_attention is True:
+        query = query.filter(
+            or_(
+                Video.status == VideoStatus.ERROR,
+                Video.partial_ai.is_(True),
+                Video.health == Health.DEAD,
+            )
+        )
     if q:
         query = query.filter(Video.caption.ilike(f"%{q}%"))
 
@@ -163,6 +185,29 @@ def list_videos(
     return VideoPage(items=[VideoOut.model_validate(v) for v in rows], total=total)
 
 
+@router.get("/counts", response_model=VideoCountsOut)
+def video_counts(session: SessionDep) -> VideoCountsOut:
+    """Счётчики для навигации и умных коллекций (без удалённых видео)."""
+    active = session.query(Video).filter(Video.deleted_at.is_(None))
+    return VideoCountsOut(
+        all=int(active.count()),
+        unread=int(active.filter(Video.viewed.is_(False)).count()),
+        favorite=int(active.filter(Video.favorite.is_(True)).count()),
+        repeated=int(active.filter(Video.save_count >= 2).count()),
+        untagged=int(active.filter(~Video.tag_rows.any()).count()),
+        needs_attention=int(
+            active.filter(
+                or_(
+                    Video.status == VideoStatus.ERROR,
+                    Video.partial_ai.is_(True),
+                    Video.health == Health.DEAD,
+                )
+            ).count()
+        ),
+        local_files=int(active.filter(Video.media_mode == MediaMode.FILE).count()),
+    )
+
+
 @router.get("/{video_id}", response_model=VideoDetail)
 def get_video(video_id: int, session: SessionDep) -> VideoDetail:
     video = session.get(Video, video_id)
@@ -172,7 +217,9 @@ def get_video(video_id: int, session: SessionDep) -> VideoDetail:
 
 
 @router.patch("/{video_id}", response_model=VideoDetail)
-def patch_video(video_id: int, body: VideoPatchRequest, session: SessionDep, ctx: CtxDep) -> VideoDetail:
+def patch_video(
+    video_id: int, body: VideoPatchRequest, session: SessionDep, ctx: CtxDep
+) -> VideoDetail:
     video = session.get(Video, video_id)
     if video is None or video.deleted_at is not None:
         raise HTTPException(404, "видео не найдено")
@@ -201,7 +248,15 @@ def patch_video(video_id: int, body: VideoPatchRequest, session: SessionDep, ctx
 
     session.commit()
     search_mod.index_video_orm(ctx.engine, session.get(Video, video_id))
-    ctx.publish({"kind": "video", "video_id": video.id, "status": str(video.status), "media_mode": str(video.media_mode), "health": str(video.health)})
+    ctx.publish(
+        {
+            "kind": "video",
+            "video_id": video.id,
+            "status": str(video.status),
+            "media_mode": str(video.media_mode),
+            "health": str(video.health),
+        }
+    )
     return video_detail(session, video)
 
 
@@ -214,6 +269,11 @@ def delete_video(video_id: int, session: SessionDep, ctx: CtxDep, hard: bool = F
     file_path = video.file_path
     tiktok_id = video.tiktok_id
     if hard:
+        # embedding не связан FK с video (entity_type/entity_id) — чистим руками,
+        # иначе строки-сироты остаются в БД навсегда
+        session.query(Embedding).filter(
+            Embedding.entity_type == "video", Embedding.entity_id == video_id
+        ).delete()
         session.delete(video)
         session.commit()
         search_mod.remove_video(ctx.engine, video_id)
@@ -222,19 +282,32 @@ def delete_video(video_id: int, session: SessionDep, ctx: CtxDep, hard: bool = F
         if tiktok_id:
             cover = canonical_cover_path(ctx.settings.server.data_dir, tiktok_id)
             cover.unlink(missing_ok=True)
+        ctx.publish({"kind": "video", "video_id": video_id, "status": "deleted"})
         return {"deleted": True, "hard": True}
     video.deleted_at = utcnow()
     session.commit()
+    search_mod.remove_video(ctx.engine, video_id)
+    ctx.publish({"kind": "video", "video_id": video_id, "status": "deleted"})
     return {"deleted": True, "hard": False}
 
 
 @router.post("/{video_id}/restore", response_model=VideoDetail)
-def restore_video(video_id: int, session: SessionDep) -> VideoDetail:
+def restore_video(video_id: int, session: SessionDep, ctx: CtxDep) -> VideoDetail:
     video = session.get(Video, video_id)
     if video is None:
         raise HTTPException(404, "видео не найдено")
     video.deleted_at = None
     session.commit()
+    search_mod.index_video_orm(ctx.engine, video)
+    ctx.publish(
+        {
+            "kind": "video",
+            "video_id": video.id,
+            "status": str(video.status),
+            "media_mode": str(video.media_mode),
+            "health": str(video.health),
+        }
+    )
     return video_detail(session, video)
 
 
@@ -245,7 +318,9 @@ def add_note(video_id: int, body: NoteCreateRequest, session: SessionDep, ctx: C
         raise HTTPException(404, "видео не найдено")
     if not body.text.strip():
         raise HTTPException(422, "пустая заметка")
-    note = Note(video_id=video.id, kind=body.kind, text=body.text.strip(), timestamp_sec=body.timestamp_sec)
+    note = Note(
+        video_id=video.id, kind=body.kind, text=body.text.strip(), timestamp_sec=body.timestamp_sec
+    )
     session.add(note)
     session.commit()
     search_mod.index_video_orm(ctx.engine, session.get(Video, video_id))
@@ -253,7 +328,9 @@ def add_note(video_id: int, body: NoteCreateRequest, session: SessionDep, ctx: C
 
 
 @router.patch("/{video_id}/transcript", response_model=TranscriptOut)
-def patch_transcript(video_id: int, body: TranscriptPatchRequest, session: SessionDep, ctx: CtxDep) -> TranscriptOut:
+def patch_transcript(
+    video_id: int, body: TranscriptPatchRequest, session: SessionDep, ctx: CtxDep
+) -> TranscriptOut:
     """Правка транскрипта пользователем — FR-6.8: чинит STT, улучшает поиск."""
     video = session.get(Video, video_id)
     if video is None or video.deleted_at is not None:
@@ -295,11 +372,24 @@ def reanalyze(video_id: int, body: ReanalyzeRequest, session: SessionDep, ctx: C
         priority=int(JobPriority.HIGH),
         idempotency_key=f"{JobType.ANALYZE.value}:{video.id}",
     )
-    ctx.publish({"kind": "video", "video_id": video.id, "status": str(video.status), "media_mode": str(video.media_mode), "health": str(video.health)})
+    ctx.publish(
+        {
+            "kind": "video",
+            "video_id": video.id,
+            "status": str(video.status),
+            "media_mode": str(video.media_mode),
+            "health": str(video.health),
+        }
+    )
     return {"queued": True, "force": body.force}
 
 
 @router.get("/{video_id}/inbox", response_model=list[InboxItemOut])
 def video_inbox_items(video_id: int, session: SessionDep) -> list[InboxItemOut]:
-    rows = session.query(InboxItem).filter(InboxItem.video_id == video_id).order_by(InboxItem.created_at).all()
+    rows = (
+        session.query(InboxItem)
+        .filter(InboxItem.video_id == video_id)
+        .order_by(InboxItem.created_at)
+        .all()
+    )
     return [InboxItemOut.model_validate(i) for i in rows]

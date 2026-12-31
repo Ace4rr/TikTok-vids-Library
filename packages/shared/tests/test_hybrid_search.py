@@ -8,7 +8,7 @@ from toklib_core.db import Base, Embedding, Video, make_engine
 
 @pytest.fixture
 def db(tmp_path):
-    engine = make_engine(f"sqlite:///{tmp_path/'h.db'}")
+    engine = make_engine(f"sqlite:///{tmp_path / 'h.db'}")
     Base.metadata.create_all(engine)
     session = sessionmaker(bind=engine, expire_on_commit=False)()
     with engine.connect() as conn:
@@ -113,3 +113,26 @@ def test_python_cosine_rank_skips_wrong_dim(db):
     rows = [(10, array("f", [1.0, 0.0, 0.0]).tobytes()), (11, array("f", [0.9, 0.1]).tobytes())]
     ranked = search_mod._cosine_rank_python(rows, [1.0, 0.0], top_k=5)
     assert ranked == [11]  # трёхмерный вектор другой модели пропущен
+
+
+def test_hybrid_pagination_offset(db):
+    engine, _session, _model = db
+    page1 = search_mod.search(
+        engine,
+        "фарш",
+        limit=1,
+        offset=0,
+        vector_provider=query_vector_provider([1.0, 0.0]),
+    )
+    page2 = search_mod.search(
+        engine,
+        "фарш",
+        limit=1,
+        offset=1,
+        vector_provider=query_vector_provider([1.0, 0.0]),
+    )
+    assert page1["mode"] == "hybrid"
+    assert page2["mode"] == "hybrid"
+    assert len(page1["ids"]) == 1
+    assert len(page2["ids"]) == 1
+    assert page1["ids"][0] != page2["ids"][0]

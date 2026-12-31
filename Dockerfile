@@ -22,12 +22,15 @@ COPY packages/ ./packages/
 COPY services/ ./services/
 COPY apps/api/ ./apps/api/
 
-# тяжёлые AI-зависимости — opt-in: добавьте "--extra ai" при сборке под себя
-RUN uv sync --frozen --no-dev --all-packages || uv sync --no-dev --all-packages
+# тяжёлые AI-зависимости — opt-in: добавьте "--extra ai" при сборке под себя;
+# бот собирается с --build-arg UV_EXTRAS="--extra bot"
+ARG UV_EXTRAS=""
+RUN uv sync --frozen --no-dev --all-packages ${UV_EXTRAS} || uv sync --no-dev --all-packages ${UV_EXTRAS}
 
 COPY --from=web /src/web/out ./web/out
 ENV TOKLIB_WEB_DIST=/app/web/out \
-    TOKLIB_DATA_DIR=/data
+    TOKLIB_DATA_DIR=/data \
+    TOKLIB_HOST=0.0.0.0
 
 VOLUME ["/data"]
 EXPOSE 8000

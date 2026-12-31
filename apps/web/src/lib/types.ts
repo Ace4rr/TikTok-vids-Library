@@ -20,6 +20,7 @@ export type Analysis = S["AnalysisOut"];
 export type Video = S["VideoOut"];
 export type VideoDetail = S["VideoDetail"];
 export type VideoPage = S["VideoPage"];
+export type VideoCounts = S["VideoCountsOut"];
 export type InboxItem = S["InboxItemOut"];
 export type SearchHit = S["SearchHit"];
 export type SearchResponse = S["SearchResponse"];
@@ -41,13 +42,61 @@ export interface AiStatus {
   download_success_24h: number | null;
 }
 
+export type ViewDensity = "gallery" | "compact" | "list";
+
 export interface Filters {
   folderId: number | null;
   tag: string | null;
   viewed: boolean | null;
   favorite: boolean | null;
+  untagged: boolean | null;
+  minSaves: number | null;
+  needsAttention: boolean | null;
+  mediaMode: MediaMode | null;
+  smartId: string | null;
   q: string;
+  sort: "saved_at" | "published_at" | "duration" | "save_count";
+  order: "desc" | "asc";
 }
+
+export interface SmartCollection {
+  id: string;
+  name: string;
+  builtin?: boolean;
+  icon?: "repeat" | "untagged" | "attention" | "file" | "custom";
+  filters: Partial<Filters>;
+}
+
+export const BUILTIN_SMART_COLLECTIONS: SmartCollection[] = [
+  {
+    id: "smart-repeated",
+    name: "Повторные ×2+",
+    builtin: true,
+    icon: "repeat",
+    filters: { minSaves: 2, sort: "save_count", order: "desc" },
+  },
+  {
+    id: "smart-untagged",
+    name: "Без тегов",
+    builtin: true,
+    icon: "untagged",
+    filters: { untagged: true },
+  },
+  {
+    id: "smart-attention",
+    name: "Требуют внимания",
+    builtin: true,
+    icon: "attention",
+    filters: { needsAttention: true },
+  },
+  {
+    id: "smart-local",
+    name: "Локальные файлы",
+    builtin: true,
+    icon: "file",
+    filters: { mediaMode: "file" },
+  },
+];
 
 export interface InboxResolveResponse {
   result: "created" | "exists" | "pending";

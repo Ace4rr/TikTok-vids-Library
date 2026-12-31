@@ -84,7 +84,9 @@ def test_notes_saved_and_searchable(client, fake_llm):
     resp = client.post(f"/api/videos/{video_id}/notes", json={"text": "попробовать в субботу"})
     assert resp.status_code == 201
 
-    found = client.get("/api/search", params={"q": "субботу"}).json()  # заметка ищется (MVP-критерий 4)
+    found = client.get(
+        "/api/search", params={"q": "субботу"}
+    ).json()  # заметка ищется (MVP-критерий 4)
     assert found["total"] == 1
 
 
@@ -96,7 +98,10 @@ def test_folders_tags_crud_and_assign(client):
     run_stage(client.app, JobType.RESOLVE, video_id)
     run_stage(client.app, JobType.DOWNLOAD, video_id)
 
-    resp = client.patch(f"/api/videos/{video_id}", json={"folder_ids": [folder["id"]], "tag_ids": [tag["id"]], "favorite": True})
+    resp = client.patch(
+        f"/api/videos/{video_id}",
+        json={"folder_ids": [folder["id"]], "tag_ids": [tag["id"]], "favorite": True},
+    )
     assert resp.status_code == 200
     detail = resp.json()
     assert [f["id"] for f in detail["folders"]] == [folder["id"]]
@@ -130,7 +135,9 @@ def test_dead_link_best_effort(client, monkeypatch):
         raise MetadataError(ErrorKind.TERMINAL, "oEmbed 404")
 
     monkeypatch.setattr(resolver_mod, "resolve_metadata", dead)
-    video_id = add_video(client, text="https://www.tiktok.com/@user/video/7309999999999999999").json()["video_id"]
+    video_id = add_video(
+        client, text="https://www.tiktok.com/@user/video/7309999999999999999"
+    ).json()["video_id"]
     outcome = run_stage(client.app, JobType.RESOLVE, video_id)
     assert outcome == "dead"
 
@@ -162,8 +169,12 @@ def test_transcript_edit_and_reembed(client, fake_llm):
 
 
 def test_export_json(client):
-    id1 = add_video(client, text="https://www.tiktok.com/@user/video/7301234567890123456").json()["video_id"]
-    id2 = add_video(client, text="https://www.tiktok.com/@user/video/7301234567890999999").json()["video_id"]
+    id1 = add_video(client, text="https://www.tiktok.com/@user/video/7301234567890123456").json()[
+        "video_id"
+    ]
+    id2 = add_video(client, text="https://www.tiktok.com/@user/video/7301234567890999999").json()[
+        "video_id"
+    ]
     run_stage(client.app, JobType.RESOLVE, id1)
     run_stage(client.app, JobType.RESOLVE, id2)
     resp = client.get("/api/system/export")
@@ -178,8 +189,14 @@ def test_import_data_export(client):
     archive = json.dumps(
         {
             "ActivityList": [
-                {"Link": "https://www.tiktok.com/@x/video/7301234567890123999", "Date": "2025-06-01 12:00:00"},
-                {"Link": "https://www.tiktok.com/@x/video/7301234567890123888", "Date": "2025-06-02 12:00:00"},
+                {
+                    "Link": "https://www.tiktok.com/@x/video/7301234567890123999",
+                    "Date": "2025-06-01 12:00:00",
+                },
+                {
+                    "Link": "https://www.tiktok.com/@x/video/7301234567890123888",
+                    "Date": "2025-06-02 12:00:00",
+                },
             ]
         }
     ).encode("utf-8")
@@ -197,10 +214,15 @@ def test_import_data_export(client):
     assert feed["total"] == 2
 
     # повторный импорт — дубликаты
-    resp2 = client.post("/api/system/import/data-export", files={"file": ("export.json", archive, "application/json")})
+    resp2 = client.post(
+        "/api/system/import/data-export",
+        files={"file": ("export.json", archive, "application/json")},
+    )
     assert resp2.json()["duplicates"] == 2
 
-    empty = client.post("/api/system/import/data-export", files={"file": ("e.json", b"{}", "application/json")})
+    empty = client.post(
+        "/api/system/import/data-export", files={"file": ("e.json", b"{}", "application/json")}
+    )
     assert empty.status_code == 422
 
 
@@ -210,3 +232,177 @@ def test_system_ai_status(client):
     assert body["providers"]["stt"]["provider"] == "faster_whisper"
     assert body["providers"]["llm"]["base_url"] == "http://ollama:11434"
     assert "queue_depths" in body
+
+
+def test_hard_delete_removes_embeddings(client, fake_llm):
+    """Hard delete чистит и embedding-строки (нет FK на video — сироты недопустимы)."""
+    from toklib_core.db import Embedding
+
+    video_id = add_video(client).json()["video_id"]
+    run_stage(client.app, JobType.RESOLVE, video_id)
+    run_stage(client.app, JobType.DOWNLOAD, video_id)  # embed-провайдер → ready
+
+    session = client.app.state.ctx.session()
+    session.add(
+        Embedding(
+            entity_type="video",
+            entity_id=video_id,
+            model_id="m",
+            dim=3,
+            content_hash="h",
+            vector=b"abc",
+        )
+    )
+    session.commit()
+    session.close()
+
+    resp = client.delete(f"/api/videos/{video_id}?hard=true")
+    assert resp.status_code == 200
+    assert resp.json()["hard"] is True
+
+    session = client.app.state.ctx.session()
+    try:
+        assert session.query(Embedding).filter(Embedding.entity_id == video_id).count() == 0
+    finally:
+        session.close()
+
+
+def test_repeated_reanalyze_after_completion(client, fake_llm):
+    video_id = add_video(client).json()["video_id"]
+    run_stage(client.app, JobType.RESOLVE, video_id)
+    run_stage(client.app, JobType.DOWNLOAD, video_id)
+
+    assert client.post(f"/api/videos/{video_id}/reanalyze", json={"force": True}).status_code == 202
+    session = client.app.state.ctx.session()
+    try:
+        from toklib_core import queue as job_queue
+
+        claim = job_queue.claim_next(session, "w1", [JobType.ANALYZE])
+        assert claim is not None
+        job_queue.complete(session, claim.id)
+    finally:
+        session.close()
+
+    resp = client.post(f"/api/videos/{video_id}/reanalyze", json={"force": True})
+    assert resp.status_code == 202
+
+
+def test_soft_delete_and_readd_restores(client):
+    video_id = add_video(client).json()["video_id"]
+    run_stage(client.app, JobType.RESOLVE, video_id)
+    run_stage(client.app, JobType.DOWNLOAD, video_id)
+
+    assert client.delete(f"/api/videos/{video_id}").status_code == 200
+    assert client.get("/api/videos").json()["total"] == 0
+
+    readded = add_video(client)
+    assert readded.status_code == 201
+    assert readded.json()["video_id"] == video_id
+    assert client.get("/api/videos").json()["total"] == 1
+
+
+def test_delete_parent_folder_promotes_child(client):
+    parent = client.post("/api/folders", json={"name": "Parent"}).json()
+    child = client.post("/api/folders", json={"name": "Child", "parent_id": parent["id"]}).json()
+
+    resp = client.delete(f"/api/folders/{parent['id']}")
+    assert resp.status_code == 200
+
+    folders = client.get("/api/folders").json()
+    assert len(folders) == 1
+    assert folders[0]["id"] == child["id"]
+    assert folders[0]["parent_id"] is None
+
+
+def test_tag_rename_conflict_and_deleted_count(client):
+    t1 = client.post("/api/tags", json={"name": "one"}).json()
+    t2 = client.post("/api/tags", json={"name": "two"}).json()
+
+    assert client.patch(f"/api/tags/{t1['id']}", json={"name": "two"}).status_code == 409
+
+    video_id = add_video(client).json()["video_id"]
+    client.patch(f"/api/videos/{video_id}", json={"tag_ids": [t1["id"]]})
+    assert any(t["id"] == t1["id"] and t["video_count"] == 1 for t in client.get("/api/tags").json())
+
+    client.delete(f"/api/videos/{video_id}")
+    assert any(t["id"] == t1["id"] and t["video_count"] == 0 for t in client.get("/api/tags").json())
+    assert t2["id"] is not None
+
+
+def test_search_with_sidebar_filters(client):
+    folder = client.post("/api/folders", json={"name": "Kitchen"}).json()
+    video_id = add_video(client).json()["video_id"]
+    run_stage(client.app, JobType.RESOLVE, video_id)
+    run_stage(client.app, JobType.DOWNLOAD, video_id)
+    client.patch(f"/api/videos/{video_id}", json={"folder_ids": [folder["id"]], "favorite": True})
+
+    res_match = client.get(
+        "/api/search",
+        params={"q": "фарш", "folder_id": folder["id"], "favorite": True},
+    ).json()
+    assert res_match["total"] == 1
+
+    res_miss = client.get(
+        "/api/search",
+        params={"q": "фарш", "favorite": False},
+    ).json()
+    assert res_miss["total"] == 0
+
+
+def test_smart_collection_filters_and_counts(client):
+    from toklib_core.db import Video
+    from toklib_core.enums import Health, MediaMode, VideoStatus
+
+    session = client.app.state.ctx.session()
+    try:
+        v1 = Video(
+            url="https://www.tiktok.com/@a/video/7300000000000001001",
+            tiktok_id="7300000000000001001",
+            save_count=3,
+            status=VideoStatus.READY,
+            media_mode=MediaMode.FILE,
+            viewed=False,
+            favorite=True,
+        )
+        v2 = Video(
+            url="https://www.tiktok.com/@a/video/7300000000000001002",
+            tiktok_id="7300000000000001002",
+            save_count=1,
+            status=VideoStatus.ERROR,
+            media_mode=MediaMode.EMBED,
+            health=Health.DEAD,
+            viewed=True,
+            favorite=False,
+        )
+        v3 = Video(
+            url="https://www.tiktok.com/@a/video/7300000000000001003",
+            tiktok_id="7300000000000001003",
+            save_count=1,
+            status=VideoStatus.READY,
+            media_mode=MediaMode.EMBED,
+            partial_ai=True,
+            viewed=False,
+            favorite=False,
+        )
+        session.add_all([v1, v2, v3])
+        session.commit()
+        v1_id = v1.id
+    finally:
+        session.close()
+
+    tag = client.post("/api/tags", json={"name": "tagged"}).json()
+    client.patch(f"/api/videos/{v1_id}", json={"tag_ids": [tag["id"]]})
+
+    counts = client.get("/api/videos/counts").json()
+    assert counts["all"] == 3
+    assert counts["unread"] == 2
+    assert counts["favorite"] == 1
+    assert counts["repeated"] == 1
+    assert counts["untagged"] == 2
+    assert counts["needs_attention"] == 2
+    assert counts["local_files"] == 1
+
+    assert client.get("/api/videos", params={"untagged": True}).json()["total"] == 2
+    assert client.get("/api/videos", params={"min_saves": 2}).json()["total"] == 1
+    assert client.get("/api/videos", params={"needs_attention": True}).json()["total"] == 2
+    assert client.get("/api/videos", params={"media_mode": "file"}).json()["total"] == 1

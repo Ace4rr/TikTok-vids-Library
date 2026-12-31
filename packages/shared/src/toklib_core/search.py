@@ -96,9 +96,11 @@ def index_video(
     conn.commit()
 
 
-def remove_video(conn: Connection, video_id: int) -> None:
-    conn.execute(text("DELETE FROM video_fts WHERE video_id = :id"), {"id": video_id})
-    conn.commit()
+def remove_video(engine: Engine, video_id: int) -> None:
+    """Убрать карточку из FTS-индекса (движок, не соединение: единственный
+    вызов — API hard delete, соединение под ним не держат)."""
+    with engine.begin() as conn:
+        conn.execute(text("DELETE FROM video_fts WHERE video_id = :id"), {"id": video_id})
 
 
 def index_video_orm(engine: Engine, video) -> None:
@@ -108,10 +110,13 @@ def index_video_orm(engine: Engine, video) -> None:
     transcript_text = ""
     if video.transcript and video.transcript.segments:
         transcript_text = " ".join(
-            seg.get("text", "") if isinstance(seg, dict) else str(seg) for seg in video.transcript.segments
+            seg.get("text", "") if isinstance(seg, dict) else str(seg)
+            for seg in video.transcript.segments
         )
     summary = ""
-    analyses = sorted(video.analyses, key=lambda a: a.created_at, reverse=True) if video.analyses else []
+    analyses = (
+        sorted(video.analyses, key=lambda a: a.created_at, reverse=True) if video.analyses else []
+    )
     if analyses and analyses[0].summary:
         summary = analyses[0].summary
     with engine.connect() as conn:
@@ -168,7 +173,9 @@ def parse_query(q: str) -> ParsedQuery:
     parsed = ParsedQuery()
     rest = q or ""
     for op, value in _OP_RE.findall(rest):
-        {"author": parsed.authors, "tag": parsed.tags, "folder": parsed.folders}[op].append(value.strip('"'))
+        {"author": parsed.authors, "tag": parsed.tags, "folder": parsed.folders}[op].append(
+            value.strip('"')
+        )
     parsed.text = _OP_RE.sub(" ", rest).strip()
     return parsed
 
@@ -181,20 +188,32 @@ def _fts_expression(text_query: str) -> str | None:
     return " OR ".join(f'"{t}"*' for t in tokens)
 
 
-def _operator_where(parsed: ParsedQuery, params: dict) -> str:
+def _operator_where(
+    parsed: ParsedQuery,
+    params: dict,
+    *,
+    folder_id: int | None = None,
+    tag: str | None = None,
+    viewed: bool | None = None,
+    favorite: bool | None = None,
+) -> str:
     """Общий SQL-фрагмент фильтров-операторов для FTS- и векторной веток."""
     where: list[str] = []
     if parsed.authors:
-        where.append("(" + " OR ".join(f"v.author_username = :a{i}" for i in range(len(parsed.authors))) + ")")
+        where.append(
+            "("
+            + " OR ".join(f"lower(v.author_username) = :a{i}" for i in range(len(parsed.authors)))
+            + ")"
+        )
         for i, author in enumerate(parsed.authors):
-            params[f"a{i}"] = author.lstrip("@")
+            params[f"a{i}"] = author.lower().lstrip("@")
     if parsed.tags:
-        for i, tag in enumerate(parsed.tags):
+        for i, op_tag in enumerate(parsed.tags):
             where.append(
                 f"EXISTS (SELECT 1 FROM video_tag vt JOIN tag t ON t.id = vt.tag_id "
                 f"WHERE vt.video_id = v.id AND lower(t.name) = :tag{i})"
             )
-            params[f"tag{i}"] = tag.lower().lstrip("#")
+            params[f"tag{i}"] = op_tag.lower().lstrip("#")
     if parsed.folders:
         for i, folder in enumerate(parsed.folders):
             where.append(
@@ -202,6 +221,24 @@ def _operator_where(parsed: ParsedQuery, params: dict) -> str:
                 f"WHERE vf.video_id = v.id AND (lower(f.name) = :folder{i} OR lower(f.slug) = :folder{i}))"
             )
             params[f"folder{i}"] = folder.lower()
+    if folder_id is not None:
+        where.append(
+            "EXISTS (SELECT 1 FROM video_folder vf "
+            "WHERE vf.video_id = v.id AND vf.folder_id = :filter_folder_id)"
+        )
+        params["filter_folder_id"] = folder_id
+    if tag:
+        where.append(
+            "EXISTS (SELECT 1 FROM video_tag vt JOIN tag t ON t.id = vt.tag_id "
+            "WHERE vt.video_id = v.id AND lower(t.name) = :filter_tag)"
+        )
+        params["filter_tag"] = tag.lower().lstrip("#")
+    if viewed is not None:
+        where.append("v.viewed = :filter_viewed")
+        params["filter_viewed"] = 1 if viewed else 0
+    if favorite is not None:
+        where.append("v.favorite = :filter_favorite")
+        params["filter_favorite"] = 1 if favorite else 0
     return (" AND " + " AND ".join(where)) if where else ""
 
 
@@ -210,6 +247,11 @@ def _fts_branch(
     parsed: ParsedQuery,
     limit: int,
     offset: int,
+    *,
+    folder_id: int | None = None,
+    tag: str | None = None,
+    viewed: bool | None = None,
+    favorite: bool | None = None,
 ) -> dict[str, Any]:
     where = ["v.deleted_at IS NULL"]
     params: dict[str, Any] = {}
@@ -221,14 +263,27 @@ def _fts_branch(
         where.append("video_fts MATCH :expr")
         params["expr"] = expr
         order = "rank"
-    ops = _operator_where(parsed, params)
+    ops = _operator_where(
+        parsed,
+        params,
+        folder_id=folder_id,
+        tag=tag,
+        viewed=viewed,
+        favorite=favorite,
+    )
     where_sql = " AND ".join(where) + ops
     params["limit"], params["offset"] = limit, offset
 
     with engine.connect() as conn:
-        total = int(conn.execute(text(f"SELECT count(*) FROM video v {join_fts} WHERE {where_sql}"), params).scalar_one())
+        total = int(
+            conn.execute(
+                text(f"SELECT count(*) FROM video v {join_fts} WHERE {where_sql}"), params
+            ).scalar_one()
+        )
         rows = conn.execute(
-            text(f"SELECT v.id FROM video v {join_fts} WHERE {where_sql} ORDER BY {order} LIMIT :limit OFFSET :offset"),
+            text(
+                f"SELECT v.id FROM video v {join_fts} WHERE {where_sql} ORDER BY {order} LIMIT :limit OFFSET :offset"
+            ),
             params,
         ).all()
     return {"total": total, "ids": [int(r[0]) for r in rows], "mode": "fts" if expr else "filters"}
@@ -261,6 +316,11 @@ def _vector_branch(
     vector: list[float],
     model_id: str,
     top_k: int = VECTOR_TOP_K,
+    *,
+    folder_id: int | None = None,
+    tag: str | None = None,
+    viewed: bool | None = None,
+    favorite: bool | None = None,
 ) -> list[int]:
     """K ближайших карточек по косинусной дистанции; операторы применяются так же, как в FTS.
 
@@ -268,7 +328,14 @@ def _vector_branch(
     """
     where = ["v.deleted_at IS NULL", "e.entity_type = 'video'", "e.model_id = :model"]
     params: dict[str, Any] = {"model": model_id, "qv": json.dumps([float(x) for x in vector])}
-    ops = _operator_where(parsed, params)
+    ops = _operator_where(
+        parsed,
+        params,
+        folder_id=folder_id,
+        tag=tag,
+        viewed=viewed,
+        favorite=favorite,
+    )
     where_sql = " AND ".join(where) + ops
 
     try:
@@ -286,7 +353,9 @@ def _vector_branch(
         log.debug("векторный SQL-путь недоступен (%s) — считаем в Python", exc)
         with engine.connect() as conn:
             rows = conn.execute(
-                text(f"SELECT e.entity_id, e.vector FROM embedding e JOIN video v ON v.id = e.entity_id WHERE {where_sql}"),
+                text(
+                    f"SELECT e.entity_id, e.vector FROM embedding e JOIN video v ON v.id = e.entity_id WHERE {where_sql}"
+                ),
                 params,
             ).all()
         return _cosine_rank_python(rows, vector, top_k)
@@ -311,11 +380,20 @@ def search(
     limit: int = 50,
     offset: int = 0,
     vector_provider: VectorProvider | None = None,
+    folder_id: int | None = None,
+    tag: str | None = None,
+    viewed: bool | None = None,
+    favorite: bool | None = None,
 ) -> dict[str, Any]:
     """Гибридный поиск. vector_provider(text) → (вектор, model_id) | None —
     подключается API-слоем (эмбеддер может быть недоступен)."""
     parsed = parse_query(q)
-    base = _fts_branch(engine, parsed, limit, offset)
+    filter_kwargs = {
+        "folder_id": folder_id,
+        "tag": tag,
+        "viewed": viewed,
+        "favorite": favorite,
+    }
 
     vector_used = False
     if vector_provider and parsed.text:
@@ -327,14 +405,22 @@ def search(
         if provided is not None:
             vector, model_id = provided
             try:
-                vector_ids = _vector_branch(engine, parsed, vector, model_id)
+                vector_ids = _vector_branch(
+                    engine, parsed, vector, model_id, **filter_kwargs
+                )
             except Exception as exc:  # noqa: BLE001 — расширения нет / schema рассинхронена
                 log.warning("векторный запрос не удался (%s) — только FTS", exc)
             else:
                 if vector_ids:
-                    fused = _rrf_merge(base["ids"], vector_ids)
-                    # пагинация по слитому списку; fts_total остаётся честным нижним пределом
-                    total = max(base["total"], len(vector_ids))
+                    fts_candidates = _fts_branch(
+                        engine,
+                        parsed,
+                        limit=max(VECTOR_TOP_K, offset + limit),
+                        offset=0,
+                        **filter_kwargs,
+                    )
+                    fused = _rrf_merge(fts_candidates["ids"], vector_ids)
+                    total = max(fts_candidates["total"], len(fused))
                     return {
                         "total": total,
                         "ids": fused[offset : offset + limit],
@@ -342,6 +428,7 @@ def search(
                     }
                 vector_used = True  # вектор есть, но совпадений нет — отдаём FTS как есть
 
+    base = _fts_branch(engine, parsed, limit, offset, **filter_kwargs)
     if vector_used:
         base["mode"] = "hybrid"
     return base

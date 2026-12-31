@@ -5,6 +5,15 @@ export const metadata: Metadata = {
   title: "TokLib — личная библиотека TikTok",
   description: "Сохраняй ссылки из TikTok — получай карточки с тегами, саммари и поиском",
   manifest: "/manifest.webmanifest",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "TokLib",
+  },
+  icons: {
+    icon: ["/icon.svg", "/icon-192.png"],
+    apple: "/icon-192.png",
+  },
 };
 
 export const viewport: Viewport = {

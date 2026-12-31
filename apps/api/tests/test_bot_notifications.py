@@ -14,7 +14,9 @@ def test_ready_notification():
 
 
 def test_dead_link_notification():
-    text = notification_text({"kind": "video", "video_id": 2, "status": "ready", "health": "dead"}, DETAIL)
+    text = notification_text(
+        {"kind": "video", "video_id": 2, "status": "ready", "health": "dead"}, DETAIL
+    )
     assert text is not None
     assert text.startswith("💀")
 
@@ -27,7 +29,9 @@ def test_error_notification():
 
 def test_intermediate_statuses_silent():
     assert notification_text({"kind": "video", "video_id": 1, "status": "resolving"}, None) is None
-    assert notification_text({"kind": "video", "video_id": 1, "status": "downloading"}, None) is None
+    assert (
+        notification_text({"kind": "video", "video_id": 1, "status": "downloading"}, None) is None
+    )
     assert notification_text({"kind": "inbox", "status": "new"}, None) is None
 
 

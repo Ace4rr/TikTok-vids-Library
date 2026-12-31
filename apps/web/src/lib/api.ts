@@ -11,6 +11,10 @@ export function setToken(token: string) {
   localStorage.setItem("toklib_token", token);
 }
 
+export function clearToken() {
+  localStorage.removeItem("toklib_token");
+}
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
@@ -26,7 +30,28 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (token) headers.Authorization = `Bearer ${token}`;
   const resp = await fetch(BASE + path, { ...init, headers });
   if (resp.status === 401) {
-    throw new ApiError(401, "Неверный токен — задайте его в настройках (иконка ключа)");
+    throw new ApiError(401, "Неверный или отсутствующий токен доступа");
+  }
+  if (!resp.ok) {
+    let detail = `HTTP ${resp.status}`;
+    try {
+      const body = await resp.json();
+      if (typeof body.detail === "string") detail = body.detail;
+    } catch {
+      /* не-json ошибка */
+    }
+    throw new ApiError(resp.status, detail);
+  }
+  return resp.json() as Promise<T>;
+}
+
+async function upload<T>(path: string, formData: FormData): Promise<T> {
+  const token = getToken();
+  const headers: Record<string, string> = {};
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const resp = await fetch(BASE + path, { method: "POST", body: formData, headers });
+  if (resp.status === 401) {
+    throw new ApiError(401, "Неверный или отсутствующий токен доступа");
   }
   if (!resp.ok) {
     let detail = `HTTP ${resp.status}`;
@@ -48,6 +73,7 @@ export const api = {
   patch: <T>(path: string, body: unknown) =>
     request<T>(path, { method: "PATCH", body: JSON.stringify(body) }),
   delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
+  upload,
 };
 
 // Медиа-эндпоинты допускают ?token= (теги <video>/<img> не управляют заголовками)

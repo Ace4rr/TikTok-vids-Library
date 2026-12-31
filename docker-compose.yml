@@ -20,6 +20,25 @@ services:
       timeout: 5s
       retries: 3
 
+  # ---- Необязательно: Telegram-бот (канал приёма ссылок + уведомления) ----
+  # Запуск: задайте TOKLIB_TG_BOT_TOKEN в .env → docker compose --profile tg up --build -d
+  bot:
+    profiles: ["tg"]
+    build:
+      context: .
+      args:
+        UV_EXTRAS: "--extra bot"
+    command: ["uv", "run", "--no-dev", "--all-packages", "--extra", "bot", "python", "-m", "toklib_api.bot"]
+    environment:
+      TOKLIB_TOKEN: ${TOKLIB_TOKEN:?Задайте TOKLIB_TOKEN в .env}
+      TOKLIB_TG_BOT_TOKEN: ${TOKLIB_TG_BOT_TOKEN:?Задайте TOKLIB_TG_BOT_TOKEN в .env}
+      TOKLIB_TG_ALLOWED: ${TOKLIB_TG_ALLOWED:-}
+      TOKLIB_API_URL: http://toklib:8000
+    depends_on:
+      toklib:
+        condition: service_healthy
+    restart: unless-stopped
+
   # ---- Необязательно: локальный LLM рядом (docs/08, путь 2) ----
   # Раскомментируйте и укажите в config.yaml: ai.llm.base_url: http://ollama:11434
   # ollama:

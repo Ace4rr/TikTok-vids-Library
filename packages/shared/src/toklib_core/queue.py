@@ -29,7 +29,7 @@ _CLAIM_SQL = text(
     WHERE id = (
         SELECT id FROM job
         WHERE status = 'pending' AND run_after <= :now
-          AND (priority < :backlog_priority OR :allow_backlog)
+          AND (priority < :backlog_priority OR :allow_backlog = 1)
           AND type IN :types
         ORDER BY priority ASC, run_after ASC, id ASC
         LIMIT 1
@@ -77,6 +77,10 @@ def enqueue(
         )
         if existing:
             return existing
+        session.query(Job).filter(
+            Job.idempotency_key == idempotency_key,
+            Job.status.in_([JobStatus.DONE, JobStatus.FAILED]),
+        ).update({"idempotency_key": None})
 
     job = Job(
         type=job_type,
@@ -189,7 +193,9 @@ def download_success_ratio(session: Session, hours: float = 24.0) -> float | Non
     """Телеметрия деградации (docs/05 §5.7): доля успешных download за окно."""
     cutoff = utcnow() - dt.timedelta(hours=hours)
     rows = session.execute(
-        text("SELECT status, count(*) FROM job WHERE type='download' AND created_at >= :c GROUP BY status"),
+        text(
+            "SELECT status, count(*) FROM job WHERE type='download' AND created_at >= :c GROUP BY status"
+        ),
         {"c": cutoff},
     ).all()
     by_status = {str(s): int(c) for s, c in rows}

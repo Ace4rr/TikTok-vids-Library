@@ -295,6 +295,54 @@
             }
           },
           {
+            "name": "untagged",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Untagged"
+            }
+          },
+          {
+            "name": "min_saves",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Saves"
+            }
+          },
+          {
+            "name": "needs_attention",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Needs Attention"
+            }
+          },
+          {
             "name": "q",
             "in": "query",
             "required": false,
@@ -369,6 +417,28 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/videos/counts": {
+      "get": {
+        "tags": [
+          "videos"
+        ],
+        "summary": "Video Counts",
+        "description": "Счётчики для навигации и умных коллекций (без удалённых видео).",
+        "operationId": "video_counts_api_videos_counts_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VideoCountsOut"
                 }
               }
             }
@@ -1270,6 +1340,70 @@
             }
           },
           {
+            "name": "folder_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Folder Id"
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Tag"
+            }
+          },
+          {
+            "name": "viewed",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Viewed"
+            }
+          },
+          {
+            "name": "favorite",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Favorite"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -1434,13 +1568,62 @@
           "system"
         ],
         "summary": "Import Data Export",
+        "description": "Массовый импорт архива TikTok «Скачать мои данные» (FR-1.5/9.3).\n\nЛенивая обработка (docs/07 №7): backlog-приоритет — Tier-0 после резолва,\nполный AI ночью; прогресс виден в очереди (/api/system/ai) и SSE.",
         "operationId": "import_data_export_api_system_import_data_export_post",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_data_export_api_system_import_data_export_post"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Import Data Export Api System Import Data Export Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/system/export/jellyfin": {
+      "post": {
+        "tags": [
+          "system"
+        ],
+        "summary": "Export Jellyfin Tree",
+        "description": "Пересобрать Jellyfin-дерево (FR-8.2): hardlink + movie.nfo + poster.",
+        "operationId": "export_jellyfin_tree_api_system_export_jellyfin_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Export Jellyfin Tree Api System Export Jellyfin Post"
+                }
               }
             }
           }
@@ -1612,6 +1795,20 @@
           "created_at"
         ],
         "title": "AnalysisOut"
+      },
+      "Body_import_data_export_api_system_import_data_export_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "contentMediaType": "application/octet-stream",
+            "title": "File"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_import_data_export_api_system_import_data_export_post"
       },
       "ExportResponse": {
         "properties": {
@@ -2293,6 +2490,47 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "VideoCountsOut": {
+        "properties": {
+          "all": {
+            "type": "integer",
+            "title": "All",
+            "default": 0
+          },
+          "unread": {
+            "type": "integer",
+            "title": "Unread",
+            "default": 0
+          },
+          "favorite": {
+            "type": "integer",
+            "title": "Favorite",
+            "default": 0
+          },
+          "repeated": {
+            "type": "integer",
+            "title": "Repeated",
+            "default": 0
+          },
+          "untagged": {
+            "type": "integer",
+            "title": "Untagged",
+            "default": 0
+          },
+          "needs_attention": {
+            "type": "integer",
+            "title": "Needs Attention",
+            "default": 0
+          },
+          "local_files": {
+            "type": "integer",
+            "title": "Local Files",
+            "default": 0
+          }
+        },
+        "type": "object",
+        "title": "VideoCountsOut"
       },
       "VideoDetail": {
         "properties": {

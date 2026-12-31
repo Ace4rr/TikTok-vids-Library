@@ -33,7 +33,7 @@ def _slug(name: str) -> str:
 
 @router.get("/api/folders", response_model=list[FolderOut])
 def list_folders(session: SessionDep) -> list[FolderOut]:
-    rows = session.query(Folder).order_by(Folder.parent_id.is_(True), Folder.name).all()
+    rows = session.query(Folder).order_by(Folder.parent_id.is_not(None), Folder.name).all()
     return [FolderOut.model_validate(f) for f in rows]
 
 
@@ -47,7 +47,9 @@ def create_folder(body: FolderCreateRequest, session: SessionDep) -> FolderOut:
             raise HTTPException(404, "родительская папка не найдена")
         if parent.parent_id is not None:
             raise HTTPException(422, "вложенность ≤ 2 уровней (FR-3.2)")
-    folder = Folder(name=body.name.strip(), parent_id=body.parent_id, icon=body.icon, slug=_slug(body.name))
+    folder = Folder(
+        name=body.name.strip(), parent_id=body.parent_id, icon=body.icon, slug=_slug(body.name)
+    )
     session.add(folder)
     session.commit()
     return FolderOut.model_validate(folder)
@@ -81,6 +83,7 @@ def delete_folder(folder_id: int, session: SessionDep) -> dict:
     folder = session.get(Folder, folder_id)
     if folder is None:
         raise HTTPException(404, "папка не найдена")
+    session.query(Folder).filter(Folder.parent_id == folder_id).update({"parent_id": None})
     session.query(VideoFolder).filter(VideoFolder.folder_id == folder_id).delete()
     session.delete(folder)
     session.commit()
@@ -93,13 +96,17 @@ def delete_folder(folder_id: int, session: SessionDep) -> dict:
 @router.get("/api/tags", response_model=list[TagOut])
 def list_tags(session: SessionDep) -> list[TagOut]:
     rows = (
-        session.query(Tag, sa_func.count(VideoTag.video_id).label("cnt"))
+        session.query(Tag, sa_func.count(Video.id).label("cnt"))
         .outerjoin(VideoTag, VideoTag.tag_id == Tag.id)
+        .outerjoin(Video, (Video.id == VideoTag.video_id) & Video.deleted_at.is_(None))
         .group_by(Tag.id)
-        .order_by(sa_func.count(VideoTag.video_id).desc(), Tag.name)
+        .order_by(sa_func.count(Video.id).desc(), Tag.name)
         .all()
     )
-    return [TagOut(id=tag.id, name=tag.name, kind=str(tag.kind.value), video_count=int(cnt)) for tag, cnt in rows]
+    return [
+        TagOut(id=tag.id, name=tag.name, kind=str(tag.kind.value), video_count=int(cnt))
+        for tag, cnt in rows
+    ]
 
 
 @router.post("/api/tags", response_model=TagOut, status_code=201)
@@ -127,22 +134,32 @@ def rename_tag(tag_id: int, body: TagCreateRequest, session: SessionDep, ctx: Ct
     name = body.name.strip().lstrip("#")
     if not name:
         raise HTTPException(422, "пустое имя тега")
+    dup = session.query(Tag).filter(Tag.name == name, Tag.id != tag_id).one_or_none()
+    if dup is not None:
+        raise HTTPException(409, "тег с таким именем уже существует")
     tag.name = name
     session.commit()
     for link in session.query(VideoTag).filter(VideoTag.tag_id == tag_id).all():
         video = session.get(Video, link.video_id)
-        if video is not None:
+        if video is not None and video.deleted_at is None:
             search_mod.index_video_orm(ctx.engine, video)
     return TagOut(id=tag.id, name=tag.name, kind=str(tag.kind.value))
 
 
 @router.delete("/api/tags/{tag_id}")
-def delete_tag(tag_id: int, session: SessionDep) -> dict:
+def delete_tag(tag_id: int, session: SessionDep, ctx: CtxDep) -> dict:
     tag = session.get(Tag, tag_id)
     if tag is None:
         raise HTTPException(404, "тег не найден")
+    affected_ids = [
+        link.video_id for link in session.query(VideoTag).filter(VideoTag.tag_id == tag_id).all()
+    ]
     session.delete(tag)
     session.commit()
+    for vid in affected_ids:
+        video = session.get(Video, vid)
+        if video is not None and video.deleted_at is None:
+            search_mod.index_video_orm(ctx.engine, video)
     return {"deleted": True}
 
 

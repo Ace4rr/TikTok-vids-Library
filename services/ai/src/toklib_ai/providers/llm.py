@@ -213,5 +213,15 @@ def _is_local(base_url: str) -> bool:
     if "." not in host:  # docker-compose service names: ollama, llama-server, gpu-box
         return True
     return host.endswith((".local", ".lan", ".home", ".internal")) or host.startswith(
-        ("192.168.", "10.", "172.16.", "172.17.", "172.18.", "172.19.", "172.2", "172.30.", "172.31.")
+        (
+            "192.168.",
+            "10.",
+            "172.16.",
+            "172.17.",
+            "172.18.",
+            "172.19.",
+            "172.2",
+            "172.30.",
+            "172.31.",
+        )
     )

@@ -13,26 +13,36 @@ def test_extract_links_from_tiktok_export_shape():
     """Реальная структура архива: ActivityList с Date/Link — как в «Favorite Videos.json»."""
     archive = {
         "ActivityList": [
-            {"Date": "2025-06-01 12:00:00", "Link": "https://www.tiktok.com/@cook/video/7301111111111111111"},
+            {
+                "Date": "2025-06-01 12:00:00",
+                "Link": "https://www.tiktok.com/@cook/video/7301111111111111111",
+            },
             {"Date": "2025-06-02 13:30:00", "Link": "https://vm.tiktok.com/ZMabc123/"},
             {"Other": "без ссылки"},
         ]
     }
     links = extract_tiktok_links(archive)
     assert len(links) == 2
-    assert links[0] == ("https://www.tiktok.com/@cook/video/7301111111111111111", "2025-06-01 12:00:00")
+    assert links[0] == (
+        "https://www.tiktok.com/@cook/video/7301111111111111111",
+        "2025-06-01 12:00:00",
+    )
     assert links[1][1] == "2025-06-02 13:30:00"
 
 
 def test_extract_links_dedup_and_urls_inside_text():
-    node = {"a": "смотри https://www.tiktok.com/@x/video/7302222222222222222 огонь",
-            "b": "https://www.tiktok.com/@x/video/7302222222222222222"}
+    node = {
+        "a": "смотри https://www.tiktok.com/@x/video/7302222222222222222 огонь",
+        "b": "https://www.tiktok.com/@x/video/7302222222222222222",
+    }
     links = extract_tiktok_links(node)
     assert len(links) == 1
 
 
 def test_parse_data_export_json_and_txt():
-    archive = json.dumps({"ActivityList": [{"Link": "https://www.tiktok.com/@x/video/7303333333333333333"}]})
+    archive = json.dumps(
+        {"ActivityList": [{"Link": "https://www.tiktok.com/@x/video/7303333333333333333"}]}
+    )
     assert len(parse_data_export(archive)) == 1
     txt = "строка без ссылки\nhttps://www.tiktok.com/@y/video/7304444444444444444,\n"
     parsed = parse_data_export(txt)
@@ -42,7 +52,7 @@ def test_parse_data_export_json_and_txt():
 
 def test_import_links_lazy_backlog(tmp_path):
     """Импорт: backlog-приоритет (полный AI ночью), дедуп, связь с инбоксом (FR-1.4)."""
-    engine = make_engine(f"sqlite:///{tmp_path/'imp.db'}")
+    engine = make_engine(f"sqlite:///{tmp_path / 'imp.db'}")
     Base.metadata.create_all(engine)
     session = sessionmaker(bind=engine, expire_on_commit=False)()
 
@@ -73,7 +83,7 @@ def test_import_links_lazy_backlog(tmp_path):
 
 
 def test_import_ignores_garbage_links(tmp_path):
-    engine = make_engine(f"sqlite:///{tmp_path/'g.db'}")
+    engine = make_engine(f"sqlite:///{tmp_path / 'g.db'}")
     Base.metadata.create_all(engine)
     session = sessionmaker(bind=engine, expire_on_commit=False)()
     summary = import_links(session, [("https://youtube.com/watch?v=1", None), ("мусор", None)])

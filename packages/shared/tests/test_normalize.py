@@ -3,7 +3,7 @@ from toklib_core.normalize import LinkError, extract_url, parse_link
 
 
 def test_extract_url_from_share_text():
-    text = 'смотри что нашёл https://www.tiktok.com/@user/video/7301234567890123456 — огонь'
+    text = "смотри что нашёл https://www.tiktok.com/@user/video/7301234567890123456 — огонь"
     assert extract_url(text) == "https://www.tiktok.com/@user/video/7301234567890123456"
 
 
@@ -62,7 +62,9 @@ def test_no_url_raises():
 
 
 def test_extra_hosts_allowed():
-    parsed = parse_link("https://mirror.internal/video/7301234567890123456", extra_hosts=("mirror.internal",))
+    parsed = parse_link(
+        "https://mirror.internal/video/7301234567890123456", extra_hosts=("mirror.internal",)
+    )
     assert parsed.tiktok_id == "7301234567890123456"
 
 

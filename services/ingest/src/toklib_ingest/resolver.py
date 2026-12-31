@@ -37,7 +37,9 @@ def follow_short_link(url: str, timeout: float = 10.0) -> str:
             resp = http.get(url)
         return str(resp.url)
     except httpx.HTTPError as exc:
-        raise oembed_mod.MetadataError(ErrorKind.TRANSIENT, f"короткая ссылка не раскрылась: {exc}") from exc
+        raise oembed_mod.MetadataError(
+            ErrorKind.TRANSIENT, f"короткая ссылка не раскрылась: {exc}"
+        ) from exc
 
 
 def resolve_canonical_id(final_url: str) -> str | None:
@@ -92,7 +94,9 @@ def resolve_metadata(
         if meta.get("duration"):
             fields["duration_sec"] = meta["duration"]
         if meta.get("timestamp"):
-            fields["published_at"] = dt.datetime.fromtimestamp(meta["timestamp"], dt.UTC).replace(tzinfo=None)
+            fields["published_at"] = dt.datetime.fromtimestamp(meta["timestamp"], dt.UTC).replace(
+                tzinfo=None
+            )
         if meta.get("thumbnail") and not fields["cover_url"]:
             fields["cover_url"] = meta["thumbnail"]
         if meta.get("uploader_id") and not fields["author_username"]:

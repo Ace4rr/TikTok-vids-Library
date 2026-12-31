@@ -162,7 +162,9 @@ class CobaltProvider(DownloadProvider):
                     raise ProviderError(ErrorKind.TERMINAL, f"cobalt: {body.get('text', status)}")
                 media_url = body.get("url")
                 if not media_url:
-                    raise ProviderError(ErrorKind.TRANSIENT, f"cobalt: неожиданный ответ {json.dumps(body)[:200]}")
+                    raise ProviderError(
+                        ErrorKind.TRANSIENT, f"cobalt: неожиданный ответ {json.dumps(body)[:200]}"
+                    )
                 file_path = dest_dir / "video.mp4"
                 with http.stream("GET", media_url) as stream:
                     stream.raise_for_status()

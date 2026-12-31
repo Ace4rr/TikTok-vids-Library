@@ -61,7 +61,9 @@ def default_dictionary_text() -> str | None:
     try:
         return traversable.read_text(encoding="utf-8")
     except (FileNotFoundError, ModuleNotFoundError):
-        log.warning("tier0-dictionary.yaml не найден в пакете — используется встроенный запасной словарь")
+        log.warning(
+            "tier0-dictionary.yaml не найден в пакете — используется встроенный запасной словарь"
+        )
         return None
 
 
@@ -71,7 +73,10 @@ def ensure_dictionary(data_dir: Path) -> Path:
     if not target.exists():
         target.parent.mkdir(parents=True, exist_ok=True)
         text = default_dictionary_text()
-        target.write_text(text if text is not None else yaml.safe_dump(FALLBACK_DICTIONARY, allow_unicode=True), encoding="utf-8")
+        target.write_text(
+            text if text is not None else yaml.safe_dump(FALLBACK_DICTIONARY, allow_unicode=True),
+            encoding="utf-8",
+        )
     return target
 
 
@@ -87,7 +92,7 @@ def detect_language(caption: str | None) -> str | None:
     """Детект языка по алфавиту без моделей: кириллица/латиница (docs/07 §7.2 Tier-0)."""
     if not caption:
         return None
-    cyr = sum(1 for ch in caption if "\u0400" <= ch <= "\u04FF")
+    cyr = sum(1 for ch in caption if "\u0400" <= ch <= "\u04ff")
     lat = sum(1 for ch in caption if ch.isascii() and ch.isalpha())
     letters = cyr + lat
     if letters == 0:
@@ -126,7 +131,9 @@ def tier0_tags(
     return found[:max_tags]
 
 
-def upsert_ai_tags(session: Session, video: Video, names: list[str], *, kind: TagKind = TagKind.AI) -> None:
+def upsert_ai_tags(
+    session: Session, video: Video, names: list[str], *, kind: TagKind = TagKind.AI
+) -> None:
     """Создать/привязать теги источника ai; повторный прогон не создаёт дублей."""
     for name in names:
         name = name.strip()
@@ -143,7 +150,9 @@ def upsert_ai_tags(session: Session, video: Video, names: list[str], *, kind: Ta
             .one_or_none()
         )
         if link is None:
-            session.add(VideoTag(video_id=video.id, tag_id=tag.id, source=TagSource.AI, created_at=utcnow()))
+            session.add(
+                VideoTag(video_id=video.id, tag_id=tag.id, source=TagSource.AI, created_at=utcnow())
+            )
 
 
 def clear_ai_tags(session: Session, video: Video) -> None:

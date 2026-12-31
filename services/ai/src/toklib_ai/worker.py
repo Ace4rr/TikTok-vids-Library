@@ -21,8 +21,25 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 from toklib_core import queue as job_queue
 from toklib_core.config import Settings
-from toklib_core.db import Analysis, Embedding, Job, Tag, Transcript, Video, VideoTag, utcnow
-from toklib_core.enums import JobPriority, JobType, MediaMode, TranscriptSource, VideoStatus
+from toklib_core.db import (
+    Analysis,
+    Embedding,
+    InboxItem,
+    Job,
+    Tag,
+    Transcript,
+    Video,
+    VideoTag,
+    utcnow,
+)
+from toklib_core.enums import (
+    InboxStatus,
+    JobPriority,
+    JobType,
+    MediaMode,
+    TranscriptSource,
+    VideoStatus,
+)
 from toklib_core.state import transition
 
 from . import tier0
@@ -104,7 +121,9 @@ def extract_audio_ffmpeg(video_file: str, dest: Path) -> Path:
     except FileNotFoundError as exc:
         raise RuntimeError("ffmpeg не найден в PATH — транскрипция недоступна") from exc
     if proc.returncode != 0:
-        raise RuntimeError(f"ffmpeg завершился с ошибкой: {proc.stderr[-300:].decode(errors='ignore')}")
+        raise RuntimeError(
+            f"ffmpeg завершился с ошибкой: {proc.stderr[-300:].decode(errors='ignore')}"
+        )
     return dest
 
 
@@ -122,7 +141,8 @@ def build_analyze_input(session: Session, video: Video, ctx: AiContext) -> Analy
     transcript_text = ""
     if video.transcript and video.transcript.segments:
         transcript_text = " ".join(
-            seg.get("text", "") if isinstance(seg, dict) else str(seg) for seg in video.transcript.segments
+            seg.get("text", "") if isinstance(seg, dict) else str(seg)
+            for seg in video.transcript.segments
         ).strip()
     return AnalyzeInput(
         caption=video.caption,
@@ -134,14 +154,23 @@ def build_analyze_input(session: Session, video: Video, ctx: AiContext) -> Analy
     )
 
 
-def _defer_to_night(session: Session, job: Job, ctx: AiContext) -> str:
-    """Бюджет исчерпан: отложить до начала ночного окна (деградация, не затык)."""
-    window = ctx.settings.ai.night_window
-    now_local = dt.datetime.now().astimezone()
+def _next_window_start(window, now_local: dt.datetime) -> dt.datetime:
+    """Начало ночного окна + 5 минут; окно с минутой ≥ 55 уходит в следующие сутки
+    через timedelta — replace(minute=start_m + 5) здесь падал бы с ValueError."""
     start_h, start_m = (int(x) for x in window.start.split(":"))
-    candidate = now_local.replace(hour=start_h, minute=start_m + 5, second=0, microsecond=0)
+    candidate = now_local.replace(hour=start_h, minute=start_m, second=0, microsecond=0)
+    candidate += dt.timedelta(minutes=5)
     if candidate <= now_local:
         candidate += dt.timedelta(days=1)
+    return candidate
+
+
+def _defer_to_night(
+    session: Session, job: Job, ctx: AiContext, *, now_local: dt.datetime | None = None
+) -> str:
+    """Бюджет исчерпан: отложить до начала ночного окна (деградация, не затык)."""
+    now_local = now_local or dt.datetime.now().astimezone()
+    candidate = _next_window_start(ctx.settings.ai.night_window, now_local)
     job.status = "pending"
     job.locked_by = None
     job.locked_at = None
@@ -189,6 +218,17 @@ def enqueue_embed(session: Session, video: Video, priority: int) -> None:
     )
 
 
+def _mark_items_resolved(session: Session, video: Video) -> None:
+    for item in (
+        session.query(InboxItem)
+        .filter(InboxItem.video_id == video.id, InboxItem.status == InboxStatus.NEW)
+        .all()
+    ):
+        item.status = InboxStatus.RESOLVED
+        item.error = None
+        item.updated_at = utcnow()
+
+
 def run_transcribe_job(ctx: AiContext, session: Session, job: Job) -> str:
     video = _get_video(session, job.payload)
     if video is None or video.deleted_at is not None:
@@ -218,13 +258,20 @@ def run_transcribe_job(ctx: AiContext, session: Session, job: Job) -> str:
             audio_path.unlink(missing_ok=True)
             raise RuntimeError(f"STT: {exc}") from exc
         audio_path.unlink(missing_ok=True)
-        video.transcript = Transcript(
-            video_id=video.id,
-            language=result.language,
-            model=result.model,
-            source=TranscriptSource.AI,
-            segments=[{"start": s.start, "end": s.end, "text": s.text} for s in result.segments],
-        )
+        new_segments = [{"start": s.start, "end": s.end, "text": s.text} for s in result.segments]
+        if video.transcript is None:
+            video.transcript = Transcript(
+                video_id=video.id,
+                language=result.language,
+                model=result.model,
+                source=TranscriptSource.AI,
+                segments=new_segments,
+            )
+        else:
+            video.transcript.language = result.language
+            video.transcript.model = result.model
+            video.transcript.source = TranscriptSource.AI
+            video.transcript.segments = new_segments
         session.commit()
 
     try:
@@ -276,11 +323,28 @@ def run_analyze_job(ctx: AiContext, session: Session, job: Job) -> str:
                 Analysis.prompt_version == PROMPT_VERSION,
                 Analysis.input_hash == input_hash,
             )
-            .one_or_none()
+            .order_by(Analysis.created_at.desc(), Analysis.id.desc())
+            .first()
         )
         if cached is not None:
             # retry и перезапуски не анализируют повторно (docs/07 §7.4 №6)
+            if cached.video_id != video.id:
+                session.add(
+                    Analysis(
+                        video_id=video.id,
+                        model=cached.model,
+                        prompt_version=cached.prompt_version,
+                        input_hash=cached.input_hash,
+                        summary=cached.summary,
+                        key_idea=cached.key_idea,
+                        category=cached.category,
+                        content_language=cached.content_language,
+                        confidence=cached.confidence,
+                    )
+                )
+            video.partial_ai = False
             transition(video, VideoStatus.READY)
+            _mark_items_resolved(session, video)
             session.commit()
             _index(ctx, video)
             enqueue_embed(session, video, int(job.priority))
@@ -293,6 +357,7 @@ def run_analyze_job(ctx: AiContext, session: Session, job: Job) -> str:
         # Деградация: теги Tier-0 остаются, саммари отложено (docs/07 §7.3)
         video.partial_ai = True
         transition(video, VideoStatus.READY)
+        _mark_items_resolved(session, video)
         session.commit()
         _index(ctx, video)
         enqueue_embed(session, video, int(job.priority))
@@ -315,6 +380,7 @@ def run_analyze_job(ctx: AiContext, session: Session, job: Job) -> str:
     tier0.clear_ai_tags(session, video)
     tier0.upsert_ai_tags(session, video, result.output.tags)
     transition(video, VideoStatus.READY)
+    _mark_items_resolved(session, video)
     session.commit()
     _index(ctx, video)
     enqueue_embed(session, video, int(job.priority))
@@ -326,7 +392,10 @@ def composite_document(video: Video) -> str:
     """Составной документ для эмбеддинга: транскрипт + подпись + заметки (docs/06)."""
     parts: list[str] = []
     if video.transcript and video.transcript.segments:
-        parts.extend(seg.get("text", "") if isinstance(seg, dict) else str(seg) for seg in video.transcript.segments)
+        parts.extend(
+            seg.get("text", "") if isinstance(seg, dict) else str(seg)
+            for seg in video.transcript.segments
+        )
     if video.caption:
         parts.append(video.caption)
     parts.extend(note.text for note in video.notes)
@@ -355,7 +424,11 @@ def run_embed_job(ctx: AiContext, session: Session, job: Job) -> str:
     content_hash = hashlib.sha256(doc.encode("utf-8")).hexdigest()
     existing = (
         session.query(Embedding)
-        .filter(Embedding.entity_type == "video", Embedding.entity_id == video.id, Embedding.model_id == model_id)
+        .filter(
+            Embedding.entity_type == "video",
+            Embedding.entity_id == video.id,
+            Embedding.model_id == model_id,
+        )
         .one_or_none()
     )
     if existing:

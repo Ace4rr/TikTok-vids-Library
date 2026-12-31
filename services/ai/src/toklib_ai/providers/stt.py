@@ -64,23 +64,37 @@ class OpenAiCompatStt(Transcriber):
         self.api_key = secret_from_env(settings.api_key_env, env)
 
     def transcribe(self, audio_path: Path, language: str | None = None) -> TranscriptResult:
+        data = {
+            "model": self.model_id,
+            "response_format": "verbose_json",
+        }
+        if language:
+            data["language"] = language
         with httpx.Client(timeout=180.0) as http:
             resp = http.post(
                 self.settings.base_url.rstrip("/") + "/audio/transcriptions",
                 headers={"Authorization": f"Bearer {self.api_key or ''}"},
-                data={"model": self.model_id, "response_format": "verbose_json", "language": language or ""},
+                data=data,
                 files={"file": (audio_path.name, audio_path.read_bytes())},
             )
             resp.raise_for_status()
             body = resp.json()
         segments = [
-            TranscriptSegment(start=float(s.get("start", 0.0)), end=float(s.get("end", 0.0)), text=s.get("text", ""))
+            TranscriptSegment(
+                start=float(s.get("start", 0.0)),
+                end=float(s.get("end", 0.0)),
+                text=s.get("text", ""),
+            )
             for s in body.get("segments", [])
         ]
-        return TranscriptResult(language=body.get("language"), segments=segments, model=self.model_id)
+        return TranscriptResult(
+            language=body.get("language"), segments=segments, model=self.model_id
+        )
 
 
-def build_transcriber(settings: SttSettings, env: dict[str, str] | None = None) -> Transcriber | None:
+def build_transcriber(
+    settings: SttSettings, env: dict[str, str] | None = None
+) -> Transcriber | None:
     provider = settings.provider.lower()
     if provider in ("faster_whisper", "faster-whisper"):
         return FasterWhisperTranscriber(settings)

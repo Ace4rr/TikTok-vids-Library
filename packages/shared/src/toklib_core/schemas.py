@@ -107,6 +107,16 @@ class VideoPage(BaseModel):
     total: int
 
 
+class VideoCountsOut(BaseModel):
+    all: int = 0
+    unread: int = 0
+    favorite: int = 0
+    repeated: int = 0
+    untagged: int = 0
+    needs_attention: int = 0
+    local_files: int = 0
+
+
 class InboxCreateRequest(BaseModel):
     text: str
     source: InboxSource = InboxSource.WEB

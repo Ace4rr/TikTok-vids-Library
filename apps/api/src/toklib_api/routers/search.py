@@ -30,10 +30,24 @@ def search(
     session: SessionDep,
     ctx: CtxDep,
     q: str = Query("", max_length=500),
+    folder_id: int | None = None,
+    tag: str | None = None,
+    viewed: bool | None = None,
+    favorite: bool | None = None,
     limit: int = Query(50, le=100),
     offset: int = 0,
 ) -> SearchResponse:
-    result = search_mod.search(ctx.engine, q, limit=limit, offset=offset, vector_provider=_vector_provider(ctx))
+    result = search_mod.search(
+        ctx.engine,
+        q,
+        limit=limit,
+        offset=offset,
+        vector_provider=_vector_provider(ctx),
+        folder_id=folder_id,
+        tag=tag,
+        viewed=viewed,
+        favorite=favorite,
+    )
     ids = result["ids"]
     videos: list[Video] = []
     if ids:

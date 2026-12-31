@@ -4,6 +4,12 @@ on:
   push:
     branches: [main, master]
   pull_request:
+  workflow_dispatch: # ручной запуск со страницы Actions
+
+# новый push в ту же ветку отменяет устаревший прогон — экономия минут
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   backend:
@@ -13,16 +19,73 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           python-version: "3.12"
+      - name: Lock file is up to date
+        id: lock
+        run: uv lock --check
       - name: Sync workspace
-        run: uv sync --all-packages
-      - name: Lint
+        run: uv sync --frozen --all-packages
+      - name: Lint (ruff check)
+        id: lint
         run: uv run ruff check .
+      - name: Format (ruff format)
+        id: format
+        run: uv run ruff format --check .
       - name: Migrations apply cleanly
+        id: migrations
         run: uv run --all-packages alembic upgrade head
         env:
           TOKLIB_DATA_DIR: /tmp/toklib-ci-migrations
+      - name: OpenAPI schema matches apps/web/openapi.json
+        id: openapi
+        run: |
+          uv run --all-packages python -m toklib_api.openapi_dump apps/web/openapi.json
+          git diff --exit-code -- apps/web/openapi.json
       - name: Tests
-        run: uv run --all-packages pytest
+        id: tests
+        run: uv run --all-packages pytest --junitxml=pytest-results.xml
+
+      - name: Job summary (сводка прогона)
+        if: always()
+        env:
+          LOCK: ${{ steps.lock.outcome }}
+          LINT: ${{ steps.lint.outcome }}
+          FORMAT: ${{ steps.format.outcome }}
+          MIGRATIONS: ${{ steps.migrations.outcome }}
+          OPENAPI: ${{ steps.openapi.outcome }}
+          TESTS: ${{ steps.tests.outcome }}
+        run: |
+          python3 - <<'PYEOF' >> "$GITHUB_STEP_SUMMARY"
+          import os
+          import xml.etree.ElementTree as ET
+
+          def mark(status: str) -> str:
+              return "✅" if status == "success" else "❌"
+
+          rows = [
+              ("uv.lock актуален", os.environ["LOCK"]),
+              ("ruff check", os.environ["LINT"]),
+              ("ruff format", os.environ["FORMAT"]),
+              ("alembic upgrade head", os.environ["MIGRATIONS"]),
+              ("OpenAPI-схема актуальна", os.environ["OPENAPI"]),
+          ]
+          lines = ["## CI backend", "", "| Проверка | Статус |", "|---|---|"]
+          lines += [f"| {name} | {mark(status)} |" for name, status in rows]
+
+          junit = os.environ.get("JUNIT", "pytest-results.xml")
+          if os.path.isfile(junit):
+              suite = next(ET.parse(junit).iter("testsuite"))
+              attrs = suite.attrib
+              lines.append(
+                  f"| pytest | {mark(os.environ['TESTS'])} "
+                  f"{attrs.get('tests', '?')} тестов, "
+                  f"failed: {attrs.get('failures', '0')}, errors: {attrs.get('errors', '0')}, "
+                  f"skipped: {attrs.get('skipped', '0')}, {float(attrs.get('time', 0)):.1f}s |"
+              )
+          else:
+              lines.append(f"| pytest | {mark(os.environ['TESTS'])} (junit-отчёт не создан) |")
+
+          print("\n".join(lines))
+          PYEOF
 
   web:
     runs-on: ubuntu-latest

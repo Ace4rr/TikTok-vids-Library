@@ -10,13 +10,15 @@ from toklib_ingest.workers import IngestContext, run_download_job, run_resolve_j
 
 @pytest.fixture
 def db(tmp_path, monkeypatch):
-    engine = make_engine(f"sqlite:///{tmp_path/'i.db'}")
+    engine = make_engine(f"sqlite:///{tmp_path / 'i.db'}")
     Base.metadata.create_all(engine)
     session = sessionmaker(bind=engine, expire_on_commit=False)()
     settings = Settings()
     settings.server.data_dir = tmp_path / "data"
     settings.download.provider = "none"  # embed-only: без сети
-    monkeypatch.setattr("toklib_ingest.workers.disk_usage_pct", lambda path: 10.0)  # реальный диск вне теста
+    monkeypatch.setattr(
+        "toklib_ingest.workers.disk_usage_pct", lambda path: 10.0
+    )  # реальный диск вне теста
     ctx = IngestContext(settings=settings)
     yield engine, session, ctx
     session.close()
@@ -51,7 +53,10 @@ def test_resolve_full_flow_embed_fallback(db, monkeypatch):
     monkeypatch.setattr(resolver_mod, "resolve_metadata", lambda **kw: dict(RESOLVE_RESULT))
     monkeypatch.setattr(resolver_mod, "download_cover", lambda *a, **k: True)
 
-    video = Video(url="https://www.tiktok.com/@user/video/7301234567890123456", tiktok_id="7301234567890123456")
+    video = Video(
+        url="https://www.tiktok.com/@user/video/7301234567890123456",
+        tiktok_id="7301234567890123456",
+    )
     session.add(video)
     session.commit()
 
@@ -62,7 +67,9 @@ def test_resolve_full_flow_embed_fallback(db, monkeypatch):
     assert video.author_username == "user"
     assert video.caption == "рецепт пирога #recipes"
     assert video.hashtags == ["recipes"]
-    assert video.status == VideoStatus.RESOLVING  # resolve ставит download; статус меняет download-воркер
+    assert (
+        video.status == VideoStatus.RESOLVING
+    )  # resolve ставит download; статус меняет download-воркер
 
     outcome = run_download_job(ctx, session, {"video_id": video.id, "priority": 1})
     assert outcome == "downloaded"
@@ -83,7 +90,10 @@ def test_resolve_terminal_dead_link(db, monkeypatch):
 
     monkeypatch.setattr(resolver_mod, "resolve_metadata", dead)
 
-    video = Video(url="https://www.tiktok.com/@user/video/7301234567890123456", tiktok_id="7301234567890123456")
+    video = Video(
+        url="https://www.tiktok.com/@user/video/7301234567890123456",
+        tiktok_id="7301234567890123456",
+    )
     session.add(video)
     session.commit()
 
@@ -100,7 +110,10 @@ def test_duplicate_merge(db, monkeypatch):
     monkeypatch.setattr(resolver_mod, "resolve_metadata", lambda **kw: dict(RESOLVE_RESULT))
     monkeypatch.setattr(resolver_mod, "download_cover", lambda *a, **k: True)
 
-    first = Video(url="https://www.tiktok.com/@user/video/7301234567890123456", tiktok_id="7301234567890123456")
+    first = Video(
+        url="https://www.tiktok.com/@user/video/7301234567890123456",
+        tiktok_id="7301234567890123456",
+    )
     session.add(first)
     session.commit()
     run_resolve_job(ctx, session, {"video_id": first.id, "priority": 1})

@@ -26,13 +26,19 @@ def ai_status(session: SessionDep, ctx: CtxDep) -> AiStatusResponse:
     used_today = int(session.query(Analysis).filter(Analysis.created_at >= day_start).count())
     providers = {
         "mode": str(ai.mode.value),
-        "stt": {"provider": ai.stt.provider, "model": ai.stt.model, "configured": ctx.ai_ctx.router.transcriber is not None},
+        "stt": {
+            "provider": ai.stt.provider,
+            "model": ai.stt.model,
+            "configured": ctx.ai_ctx.router.transcriber is not None,
+        },
         "llm": {
             "provider": ai.llm.provider,
             "base_url": ai.llm.base_url,
             "model": ai.llm.model,
             "configured": ctx.ai_ctx.router.primary_analyzer is not None,
-            "fallback_configured": ai.llm_fallback.configured if ai.mode == "local_first" else False,
+            "fallback_configured": ai.llm_fallback.configured
+            if ai.mode == "local_first"
+            else False,
         },
         "embeddings": {
             "provider": ai.embeddings.provider,
@@ -68,7 +74,12 @@ def retry(video_id: int, session: SessionDep, ctx: CtxDep) -> dict:
     if video.status == VideoStatus.READY and not video.partial_ai:
         raise HTTPException(422, "видео уже обработано; повторный AI — через reanalyze")
 
-    if video.status in (VideoStatus.RESOLVING, VideoStatus.DOWNLOADING, VideoStatus.ERROR, VideoStatus.INBOX):
+    if video.status in (
+        VideoStatus.RESOLVING,
+        VideoStatus.DOWNLOADING,
+        VideoStatus.ERROR,
+        VideoStatus.INBOX,
+    ):
         job_type = JobType.RESOLVE
     elif video.status == VideoStatus.TRANSCRIBING:
         job_type = JobType.TRANSCRIBE
@@ -76,7 +87,11 @@ def retry(video_id: int, session: SessionDep, ctx: CtxDep) -> dict:
         job_type = JobType.ANALYZE
 
     # старые задачи этого типа деактивируем, чтобы idempotency-key пропустил новую
-    for job in session.query(Job).filter(Job.type == job_type, Job.status.in_(["pending", "running", "failed"])).all():
+    for job in (
+        session.query(Job)
+        .filter(Job.type == job_type, Job.status.in_(["pending", "running", "failed"]))
+        .all()
+    ):
         if (job.payload or {}).get("video_id") == video.id:
             job.status = "done"
     session.commit()
@@ -89,7 +104,15 @@ def retry(video_id: int, session: SessionDep, ctx: CtxDep) -> dict:
         priority=int(JobPriority.HIGH),
         idempotency_key=f"{job_type.value}:{video.id}:retry-{int(utcnow().timestamp())}",
     )
-    ctx.publish({"kind": "video", "video_id": video.id, "status": str(video.status), "media_mode": str(video.media_mode), "health": str(video.health)})
+    ctx.publish(
+        {
+            "kind": "video",
+            "video_id": video.id,
+            "status": str(video.status),
+            "media_mode": str(video.media_mode),
+            "health": str(video.health),
+        }
+    )
     return {"queued": True, "stage": str(job_type.value)}
 
 
@@ -97,7 +120,11 @@ def retry(video_id: int, session: SessionDep, ctx: CtxDep) -> dict:
 def reindex(session: SessionDep, ctx: CtxDep) -> dict:
     """Переиндексация эмбеддингов — Фаза 2 (смена модели, FR-6.9); пока — FTS."""
     count = search_mod.reindex_all(ctx.engine)
-    videos = session.query(Video).filter(Video.deleted_at.is_(None), Video.status == VideoStatus.READY).all()
+    videos = (
+        session.query(Video)
+        .filter(Video.deleted_at.is_(None), Video.status == VideoStatus.READY)
+        .all()
+    )
     for video in videos:
         job_queue.enqueue(
             session,
@@ -133,7 +160,14 @@ def export_all(session: SessionDep) -> ExportResponse:
                 "viewed": video.viewed,
                 "favorite": video.favorite,
                 "tags": [link.tag.name for link in video.tag_rows if link.tag],
-                "notes": [{"kind": str(note.kind.value), "text": note.text, "timestamp_sec": note.timestamp_sec} for note in video.notes],
+                "notes": [
+                    {
+                        "kind": str(note.kind.value),
+                        "text": note.text,
+                        "timestamp_sec": note.timestamp_sec,
+                    }
+                    for note in video.notes
+                ],
                 "transcript": (
                     {"language": video.transcript.language, "segments": video.transcript.segments}
                     if video.transcript

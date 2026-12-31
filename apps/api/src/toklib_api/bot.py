@@ -58,7 +58,9 @@ def notification_text(event: dict, detail: dict | None) -> str | None:
         author = f" (@{detail['author_username']})" if detail.get("author_username") else ""
     vid = event.get("video_id", "?")
     if health == "dead":
-        return f"💀 Мёртвая ссылка — видео #{vid} удалено/приватное{author}. Локальная копия: embed."
+        return (
+            f"💀 Мёртвая ссылка — видео #{vid} удалено/приватное{author}. Локальная копия: embed."
+        )
     if status == "ready":
         return f"✅ Готово: {title}{author}"
     if status == "error":
@@ -77,12 +79,14 @@ async def _fetch_detail(http: httpx.AsyncClient, video_id: int) -> dict | None:
 async def notifications_loop(bot, known_chats: set[int], stop: asyncio.Event) -> None:
     """SSE-подписка: видео готово / ошибка / мёртвая ссылка → сообщение в чаты."""
     last_status: dict[int, str] = {}
-    recipients = _allowed_ids() | known_chats
     async with httpx.AsyncClient(timeout=httpx.Timeout(10.0, read=None)) as http:
         while not stop.is_set():
             try:
                 async with http.stream(
-                    "GET", f"{_api_url()}/api/events", params={"token": _api_token() or ""}, headers=_headers()
+                    "GET",
+                    f"{_api_url()}/api/events",
+                    params={"token": _api_token() or ""},
+                    headers=_headers(),
                 ) as stream:
                     async for line in stream.aiter_lines():
                         if stop.is_set():
@@ -100,6 +104,9 @@ async def notifications_loop(bot, known_chats: set[int], stop: asyncio.Event) ->
                         if last_status.get(video_id) == status:
                             continue
                         last_status[video_id] = status
+                        # пересчитываем на каждом событии: чаты, узнанные после старта
+                        # (первый /start), тоже получают уведомления в этом же запуске
+                        recipients = _allowed_ids() | known_chats
                         if not recipients:
                             continue
                         detail = await _fetch_detail(http, video_id)
@@ -122,7 +129,9 @@ def run_bot() -> None:
         from aiogram.filters import Command
         from aiogram.types import Message
     except ImportError as exc:
-        raise SystemExit("aiogram не установлен: uv sync --all-packages --extra bot (apps/api)") from exc
+        raise SystemExit(
+            "aiogram не установлен: uv sync --all-packages --extra bot (apps/api)"
+        ) from exc
 
     bot_token = os.environ.get("TOKLIB_TG_BOT_TOKEN", "").strip()
     if not bot_token:
@@ -181,12 +190,18 @@ def run_bot() -> None:
                 json={"text": message.text, "source": "tg"},
                 headers=_headers(),
             )
-        if resp.status_code == 400:
-            await message.answer(f"Отклонено: {resp.json().get('detail', '?')}")
+        if not resp.is_success:
+            try:
+                detail = resp.json().get("detail", f"HTTP {resp.status_code}")
+            except ValueError:
+                detail = f"HTTP {resp.status_code}"
+            await message.answer(f"Ошибка API ({resp.status_code}): {detail}")
             return
         body = resp.json()
         if body.get("result") == "exists":
-            await message.answer(f"Уже в библиотеке (карточка #{body.get('video_id')}, счётчик +1).")
+            await message.answer(
+                f"Уже в библиотеке (карточка #{body.get('video_id')}, счётчик +1)."
+            )
         else:
             await message.answer(f"Принято, обработка началась (карточка #{body.get('video_id')}).")
 

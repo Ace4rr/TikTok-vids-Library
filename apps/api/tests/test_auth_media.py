@@ -1,6 +1,5 @@
 """Аутентификация single-token (docs/05 §5.11) + Range-раздача файла."""
 
-
 import pytest
 from conftest import make_settings
 from fastapi.testclient import TestClient
@@ -36,7 +35,9 @@ def test_media_allows_query_token(auth_client, tmp_path):
     session = auth_client.app.state.ctx.session()
     file_path = tmp_path / "mediafile.mp4"
     file_path.write_bytes(b"0123456789abcdef")
-    video = Video(url="u", tiktok_id="7305555555555555555", file_path=str(file_path), mime="video/mp4")
+    video = Video(
+        url="u", tiktok_id="7305555555555555555", file_path=str(file_path), mime="video/mp4"
+    )
     session.add(video)
     session.commit()
     video_id = video.id
@@ -62,3 +63,12 @@ def test_media_allows_query_token(auth_client, tmp_path):
 def test_wrong_token_rejected(auth_client):
     headers = {"Authorization": "Bearer wrong"}
     assert auth_client.get("/api/videos", headers=headers).status_code == 401
+
+
+def test_events_allows_query_token(auth_client):
+    assert auth_client.get("/api/events").status_code == 401
+    assert auth_client.get("/api/events?token=wrong").status_code == 401
+    with auth_client.stream("GET", "/api/events?token=secret-token") as resp:
+        assert resp.status_code == 200
+        first_line = next(resp.iter_lines())
+        assert "hello" in first_line

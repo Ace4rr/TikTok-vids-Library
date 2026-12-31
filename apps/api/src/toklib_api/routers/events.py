@@ -16,5 +16,9 @@ def events(ctx: CtxDep) -> StreamingResponse:
     return StreamingResponse(
         sse_stream(ctx.hub),
         media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no", "Connection": "keep-alive"},
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
     )

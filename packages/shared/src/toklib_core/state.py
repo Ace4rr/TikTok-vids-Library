@@ -14,11 +14,16 @@ class PipelineError(RuntimeError):
 _TRANSITIONS: dict[VideoStatus, set[VideoStatus]] = {
     VideoStatus.INBOX: {VideoStatus.RESOLVING},
     # dead-link завершает карточку best-effort → READY (docs/09 §9.8)
-    VideoStatus.RESOLVING: {VideoStatus.DOWNLOADING, VideoStatus.READY},
+    VideoStatus.RESOLVING: {VideoStatus.RESOLVING, VideoStatus.DOWNLOADING, VideoStatus.READY},
     # download fail терминально → embed-fallback → READY
-    VideoStatus.DOWNLOADING: {VideoStatus.TRANSCRIBING, VideoStatus.READY},
-    VideoStatus.TRANSCRIBING: {VideoStatus.ANALYZING},
-    VideoStatus.ANALYZING: {VideoStatus.READY},
+    VideoStatus.DOWNLOADING: {
+        VideoStatus.DOWNLOADING,
+        VideoStatus.RESOLVING,
+        VideoStatus.TRANSCRIBING,
+        VideoStatus.READY,
+    },
+    VideoStatus.TRANSCRIBING: {VideoStatus.TRANSCRIBING, VideoStatus.ANALYZING},
+    VideoStatus.ANALYZING: {VideoStatus.ANALYZING, VideoStatus.READY},
     # повторные прогоны (reanalyze, retry после ошибки, повторная загрузка)
     VideoStatus.READY: {
         VideoStatus.RESOLVING,
@@ -41,7 +46,9 @@ def can_transition(current: VideoStatus, new: VideoStatus) -> bool:
 
 def transition(video: Video, new: VideoStatus) -> None:
     if not can_transition(video.status, new):
-        raise PipelineError(f"недопустимый переход статуса {video.status} → {new} (video {video.id})")
+        raise PipelineError(
+            f"недопустимый переход статуса {video.status} → {new} (video {video.id})"
+        )
     video.status = new
 
 

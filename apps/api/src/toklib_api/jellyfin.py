@@ -58,7 +58,7 @@ def build_nfo(video: Video) -> str:
         "<movie>",
         f"  <title>{escape(title)}</title>",
         f"  <plot>{escape(plot)}</plot>",
-        f"  <uniqueid type=\"tiktok\" default=\"true\">{escape(str(video.tiktok_id or ''))}</uniqueid>",
+        f'  <uniqueid type="tiktok" default="true">{escape(str(video.tiktok_id or ""))}</uniqueid>',
     ]
     if video.author_username:
         lines.append(f"  <director>{escape('@' + video.author_username)}</director>")
@@ -85,7 +85,9 @@ def export_jellyfin(session: Session, data_dir: Path) -> dict:
         if not src or not src.is_file() or not video.tiktok_id:
             skipped += 1
             continue
-        folder_names = sorted({link.folder.name for link in video.folder_rows if link.folder}) or ["Unsorted"]
+        folder_names = sorted({link.folder.name for link in video.folder_rows if link.folder}) or [
+            "Unsorted"
+        ]
         nfo = build_nfo(video)
         for folder_name in folder_names:
             dest_dir = root / _safe_dir_name(folder_name) / str(video.tiktok_id)

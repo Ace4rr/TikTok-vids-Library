@@ -59,6 +59,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/videos/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Video Counts
+         * @description Счётчики для навигации и умных коллекций (без удалённых видео).
+         */
+        get: operations["video_counts_api_videos_counts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/videos/{video_id}": {
         parameters: {
             query?: never;
@@ -424,8 +444,34 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Import Data Export */
+        /**
+         * Import Data Export
+         * @description Массовый импорт архива TikTok «Скачать мои данные» (FR-1.5/9.3).
+         *
+         *     Ленивая обработка (docs/07 №7): backlog-приоритет — Tier-0 после резолва,
+         *     полный AI ночью; прогресс виден в очереди (/api/system/ai) и SSE.
+         */
         post: operations["import_data_export_api_system_import_data_export_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/export/jellyfin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export Jellyfin Tree
+         * @description Пересобрать Jellyfin-дерево (FR-8.2): hardlink + movie.nfo + poster.
+         */
+        post: operations["export_jellyfin_tree_api_system_export_jellyfin_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -499,6 +545,11 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** Body_import_data_export_api_system_import_data_export_post */
+        Body_import_data_export_api_system_import_data_export_post: {
+            /** File */
+            file: string;
         };
         /** ExportResponse */
         ExportResponse: {
@@ -744,6 +795,44 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** VideoCountsOut */
+        VideoCountsOut: {
+            /**
+             * All
+             * @default 0
+             */
+            all: number;
+            /**
+             * Unread
+             * @default 0
+             */
+            unread: number;
+            /**
+             * Favorite
+             * @default 0
+             */
+            favorite: number;
+            /**
+             * Repeated
+             * @default 0
+             */
+            repeated: number;
+            /**
+             * Untagged
+             * @default 0
+             */
+            untagged: number;
+            /**
+             * Needs Attention
+             * @default 0
+             */
+            needs_attention: number;
+            /**
+             * Local Files
+             * @default 0
+             */
+            local_files: number;
         };
         /** VideoDetail */
         VideoDetail: {
@@ -1000,6 +1089,9 @@ export interface operations {
                 viewed?: boolean | null;
                 favorite?: boolean | null;
                 partial_ai?: boolean | null;
+                untagged?: boolean | null;
+                min_saves?: number | null;
+                needs_attention?: boolean | null;
                 q?: string | null;
                 sort?: string;
                 order?: string;
@@ -1028,6 +1120,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    video_counts_api_videos_counts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VideoCountsOut"];
                 };
             };
         };
@@ -1676,6 +1788,10 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                folder_id?: number | null;
+                tag?: string | null;
+                viewed?: boolean | null;
+                favorite?: boolean | null;
                 limit?: number;
                 offset?: number;
             };
@@ -1807,6 +1923,41 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_data_export_api_system_import_data_export_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_jellyfin_tree_api_system_export_jellyfin_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
@@ -1815,7 +1966,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
                 };
             };
         };

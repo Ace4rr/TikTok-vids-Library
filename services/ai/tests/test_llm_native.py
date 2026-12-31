@@ -22,7 +22,8 @@ def test_native_complete_sends_json_schema(monkeypatch):
     def handler(request: httpx.Request) -> httpx.Response:
         captured["body"] = json.loads(request.content.decode("utf-8"))
         return httpx.Response(
-            200, json={"message": {"content": '{"tags": ["рецепт"], "summary": "с", "key_idea": "и"}'}}
+            200,
+            json={"message": {"content": '{"tags": ["рецепт"], "summary": "с", "key_idea": "и"}'}},
         )
 
     _patch_http(monkeypatch, handler)
@@ -42,7 +43,9 @@ def test_native_falls_back_without_format_on_400(monkeypatch):
         calls.append(body)
         if "format" in body:
             return httpx.Response(400, json={"error": "format not supported"})
-        return httpx.Response(200, json={"message": {"content": '{"tags": ["x"], "summary": "s", "key_idea": "k"}'}})
+        return httpx.Response(
+            200, json={"message": {"content": '{"tags": ["x"], "summary": "s", "key_idea": "k"}'}}
+        )
 
     _patch_http(monkeypatch, handler)
     analyzer = OllamaNativeAnalyzer(LlmSettings())

@@ -26,7 +26,9 @@ _TIKTOK_URL_RE = re.compile(r"https?://(?:www\.|m\.|vm\.|vt\.)?tiktok\.com/[^\s\
 _DATE_KEY_RE = re.compile(r"date|time", re.IGNORECASE)
 
 
-def extract_tiktok_links(node: Any, *, _near_date: str | None = None) -> list[tuple[str, str | None]]:
+def extract_tiktok_links(
+    node: Any, *, _near_date: str | None = None
+) -> list[tuple[str, str | None]]:
     """(url, date_str|None) для каждой tiktok-ссылки в JSON-структуре любой формы."""
     found: list[tuple[str, str | None]] = []
     if isinstance(node, dict):
@@ -81,6 +83,15 @@ def _parse_export_date(raw: str | None) -> dt.datetime | None:
     return None
 
 
+def _parse_source(source: str):
+    from toklib_core.enums import InboxSource
+
+    try:
+        return InboxSource(source.lower())
+    except ValueError:
+        return InboxSource.IMPORT
+
+
 def import_links(
     session: Session,
     links: list[tuple[str, str | None]],
@@ -92,9 +103,8 @@ def import_links(
     Импорт ленивый (docs/07 №7): приоритет backlog — полный AI только ночью,
     Tier-0 теги карточки получают сразу после резолва.
     """
-    from toklib_core.enums import InboxSource
-
     added = duplicated = skipped = 0
+    inbox_source = _parse_source(source)
     for url, date_raw in links:
         try:
             parse_link(url)
@@ -104,23 +114,30 @@ def import_links(
             continue
         parsed_date = _parse_export_date(date_raw)
         tiktok_id = _id_from_url(url)
-        query = session.query(Video).filter(Video.deleted_at.is_(None))
         if tiktok_id:
-            existing = query.filter(Video.tiktok_id == tiktok_id).one_or_none()
+            existing = session.query(Video).filter(Video.tiktok_id == tiktok_id).one_or_none()
         else:
-            existing = query.filter(Video.url == url).one_or_none()
+            existing = session.query(Video).filter(Video.url == url).one_or_none()
         if existing is not None:
+            if existing.deleted_at is not None:
+                existing.deleted_at = None
+                existing.saved_at = parsed_date or utcnow()
+                existing.save_count += 1
+                added += 1
+                continue
             existing.save_count += 1
             duplicated += 1
             continue
-        video = Video(url=url, tiktok_id=tiktok_id, status=VideoStatus.INBOX, saved_at=parsed_date or utcnow())
+        video = Video(
+            url=url, tiktok_id=tiktok_id, status=VideoStatus.INBOX, saved_at=parsed_date or utcnow()
+        )
         session.add(video)
         session.flush()
         session.add(
             InboxItem(
                 raw_text=url,
                 url=url,
-                source=InboxSource(source) if source in InboxSource.__members__ else InboxSource.IMPORT,
+                source=inbox_source,
                 status=InboxStatus.NEW,
                 video_id=video.id,
             )

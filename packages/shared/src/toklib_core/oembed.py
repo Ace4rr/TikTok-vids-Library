@@ -51,7 +51,9 @@ def fetch_oembed(
             http.close()
 
     if resp.status_code in (404, 400):
-        raise MetadataError(ErrorKind.TERMINAL, f"oEmbed {resp.status_code}: видео недоступно ({url})")
+        raise MetadataError(
+            ErrorKind.TERMINAL, f"oEmbed {resp.status_code}: видео недоступно ({url})"
+        )
     if resp.status_code in (429, 500, 502, 503, 504):
         raise MetadataError(ErrorKind.TRANSIENT, f"oEmbed {resp.status_code}, повтор позже")
     if resp.status_code != 200:

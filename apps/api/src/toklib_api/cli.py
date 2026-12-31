@@ -46,14 +46,26 @@ def doctor() -> int:
 
     usage = disk_usage_pct(data_dir)
     disk_ok = usage < settings.storage.disk_warn_pct
-    checks.append(("disk", disk_ok, f"занято {usage:.0f}% (порог предупреждения {settings.storage.disk_warn_pct}%)"))
+    checks.append(
+        (
+            "disk",
+            disk_ok,
+            f"занято {usage:.0f}% (порог предупреждения {settings.storage.disk_warn_pct}%)",
+        )
+    )
 
     ffmpeg_ok, ffmpeg_msg = _check_ffmpeg()
     checks.append(("ffmpeg", ffmpeg_ok, ffmpeg_msg))
 
     ai = settings.ai
     checks.append(("ai.mode", True, str(ai.mode)))
-    checks.append(("ai.preset", True, f"{ai.preset} (S/M/L/XL/cloud, docs/09 §9.15)" if ai.preset != "custom" else "custom"))
+    checks.append(
+        (
+            "ai.preset",
+            True,
+            f"{ai.preset} (S/M/L/XL/cloud, docs/09 §9.15)" if ai.preset != "custom" else "custom",
+        )
+    )
 
     if ai.stt.provider in ("faster_whisper", "faster-whisper"):
         ok, msg = _check_import("faster_whisper")
@@ -89,7 +101,13 @@ def doctor() -> int:
         )
 
     if ai.llm_fallback.configured and str(ai.mode.value) == "local_first":
-        checks.append(("llm_fallback", True, f"fallback: {ai.llm_fallback.base_url} ({ai.llm_fallback.model})"))
+        checks.append(
+            (
+                "llm_fallback",
+                True,
+                f"fallback: {ai.llm_fallback.base_url} ({ai.llm_fallback.model})",
+            )
+        )
 
     if ai.embeddings.provider == "sentence_transformers":
         ok, msg = _check_import("sentence_transformers")
@@ -102,7 +120,9 @@ def doctor() -> int:
         (
             "token",
             bool(settings.token),
-            "задан" if settings.token else "НЕ задан — API открыт для локальной сети без аутентификации",
+            "задан"
+            if settings.token
+            else "НЕ задан — API открыт для локальной сети без аутентификации",
         )
     )
 
@@ -180,7 +200,9 @@ def benchmark(videos_n: int = 10) -> int:
 
     stage_times: dict[str, list[float]] = {}
     for video in videos:
-        job_stub = SimpleNamespace(id=0, type="bench", payload={"video_id": video.id, "priority": 1}, priority=1)
+        job_stub = SimpleNamespace(
+            id=0, type="bench", payload={"video_id": video.id, "priority": 1}, priority=1
+        )
         for stage_name, stage_fn in (
             ("transcribe", ai_worker.run_transcribe_job),
             ("analyze", ai_worker.run_analyze_job),
@@ -198,7 +220,9 @@ def benchmark(videos_n: int = 10) -> int:
     print("toklib benchmark\n" + "-" * 50)
     for stage, times in stage_times.items():
         times.sort()
-        print(f"{stage:12s} n={len(times):3d}  p50={times[len(times) // 2]:6.2f}s  total={sum(times):8.1f}s")
+        print(
+            f"{stage:12s} n={len(times):3d}  p50={times[len(times) // 2]:6.2f}s  total={sum(times):8.1f}s"
+        )
     if not stage_times:
         print("ни одна стадия не выполнена — проверьте toklib doctor")
     return 0
@@ -318,7 +342,9 @@ def spike(links_file: str, out: str | None, limit: int) -> int:
     downloaded = sum(1 for r in results if r["download_ok"])
     analyzed = sum(1 for r in results if r["analysis_ok"])
     print("toklib spike\n" + "-" * 70)
-    print(f"ссылок: {len(results)}  резолв ok: {resolved}  скачивание ok: {downloaded}  анализ ok: {analyzed}")
+    print(
+        f"ссылок: {len(results)}  резолв ok: {resolved}  скачивание ok: {downloaded}  анализ ok: {analyzed}"
+    )
     for key in ("resolve_s", "download_s", "stt_s", "llm_s", "embed_s"):
         times = sorted(r[key] for r in results if r[key] is not None)
         if times:
@@ -327,9 +353,13 @@ def spike(links_file: str, out: str | None, limit: int) -> int:
         if r["error"]:
             print(f"  ошибка: {r['url']}\n    {r['error']}")
     go = resolved >= 0.8 * len(results) and downloaded >= 0.6 * len(results)
-    print(f"критерий go/no-go (docs/04, Фаза 0): {'GO' if go else 'NO-GO — упор на embed+метаданные'}")
+    print(
+        f"критерий go/no-go (docs/04, Фаза 0): {'GO' if go else 'NO-GO — упор на embed+метаданные'}"
+    )
     if out:
-        _Path(out).write_text(json_mod.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
+        _Path(out).write_text(
+            json_mod.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         print(f"отчёт: {out}")
     return 0
 
@@ -395,7 +425,9 @@ def main() -> None:
     spk.add_argument("--links", required=True, help="файл со ссылками TikTok (по одной в строке)")
     spk.add_argument("--out", default=None, help="json-файл отчёта")
     spk.add_argument("--limit", type=int, default=20)
-    imp = sub.add_parser("import-data-export", help="импорт архива TikTok «Скачать мои данные» (ленивая очередь)")
+    imp = sub.add_parser(
+        "import-data-export", help="импорт архива TikTok «Скачать мои данные» (ленивая очередь)"
+    )
     imp.add_argument("--file", required=True, help="путь к JSON/TXT-архиву избранного")
     sub.add_parser("export-jellyfin", help="пересобрать Jellyfin-дерево (hardlink + NFO + постеры)")
     args = parser.parse_args()

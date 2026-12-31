@@ -53,10 +53,14 @@ def test_detect_language():
 
 
 def test_apply_tier0_idempotent(tmp_path):
-    engine = make_engine(f"sqlite:///{tmp_path/'t.db'}")
+    engine = make_engine(f"sqlite:///{tmp_path / 't.db'}")
     Base.metadata.create_all(engine)
     session = sessionmaker(bind=engine, expire_on_commit=False)()
-    dictionary = {"max_tags": 5, "categories": {"рецепт": ["рецепт"]}, "tag_aliases": {"#еда": "рецепт"}}
+    dictionary = {
+        "max_tags": 5,
+        "categories": {"рецепт": ["рецепт"]},
+        "tag_aliases": {"#еда": "рецепт"},
+    }
 
     video = Video(url="u", tiktok_id="1", caption="рецепт борща", hashtags=["еда"])
     session.add(video)
@@ -73,7 +77,7 @@ def test_apply_tier0_idempotent(tmp_path):
 
 
 def test_clear_ai_tags_keeps_user(tmp_path):
-    engine = make_engine(f"sqlite:///{tmp_path/'t2.db'}")
+    engine = make_engine(f"sqlite:///{tmp_path / 't2.db'}")
     Base.metadata.create_all(engine)
     session = sessionmaker(bind=engine, expire_on_commit=False)()
     video = Video(url="u", tiktok_id="2")

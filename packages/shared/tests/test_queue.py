@@ -9,7 +9,7 @@ from toklib_core.enums import JobPriority, JobStatus, JobType, VideoStatus
 
 @pytest.fixture
 def session(tmp_path):
-    engine = make_engine(f"sqlite:///{tmp_path/'q.db'}")
+    engine = make_engine(f"sqlite:///{tmp_path / 'q.db'}")
     Base.metadata.create_all(engine)
     factory = sessionmaker(bind=engine, expire_on_commit=False, future=True)
     s = factory()
@@ -18,12 +18,18 @@ def session(tmp_path):
 
 
 def test_enqueue_and_claim_order(session):
-    v_low = Video(url="https://www.tiktok.com/@a/video/1111111111111111111", status=VideoStatus.INBOX)
-    v_high = Video(url="https://www.tiktok.com/@a/video/2222222222222222222", status=VideoStatus.INBOX)
+    v_low = Video(
+        url="https://www.tiktok.com/@a/video/1111111111111111111", status=VideoStatus.INBOX
+    )
+    v_high = Video(
+        url="https://www.tiktok.com/@a/video/2222222222222222222", status=VideoStatus.INBOX
+    )
     session.add_all([v_low, v_high])
     session.commit()
 
-    job_queue.enqueue(session, JobType.RESOLVE, video_id=v_low.id, priority=int(JobPriority.BACKLOG))
+    job_queue.enqueue(
+        session, JobType.RESOLVE, video_id=v_low.id, priority=int(JobPriority.BACKLOG)
+    )
     job_queue.enqueue(session, JobType.RESOLVE, video_id=v_high.id, priority=int(JobPriority.HIGH))
 
     claim = job_queue.claim_next(session, "w1", [JobType.RESOLVE])
@@ -75,6 +81,35 @@ def test_idempotency_key_prevents_duplicate_pending(session):
     j1 = job_queue.enqueue(session, JobType.RESOLVE, video_id=1, idempotency_key="resolve:1")
     j2 = job_queue.enqueue(session, JobType.RESOLVE, video_id=1, idempotency_key="resolve:1")
     assert j1.id == j2.id
+
+
+def test_idempotency_key_allows_reenqueue_after_done_or_failed(session):
+    j1 = job_queue.enqueue(session, JobType.ANALYZE, video_id=10, idempotency_key="analyze:10")
+    claim = job_queue.claim_next(session, "w1", [JobType.ANALYZE])
+    assert claim is not None
+    job_queue.complete(session, claim.id)
+
+    j2 = job_queue.enqueue(session, JobType.ANALYZE, video_id=10, idempotency_key="analyze:10")
+    assert j2.id != j1.id
+    session.expire_all()
+    assert session.get(Job, j1.id).idempotency_key is None
+
+    # Now exhaust attempts to FAILED and re-enqueue again
+    claim2 = job_queue.claim_next(session, "w1", [JobType.ANALYZE])
+    assert claim2 is not None
+    for _ in range(5):
+        status = job_queue.fail(session, claim2.id, "boom")
+        if status == "dead":
+            break
+        job = session.get(Job, claim2.id)
+        job.run_after = utcnow() - dt.timedelta(seconds=1)
+        session.commit()
+        claim2 = job_queue.claim_next(session, "w1", [JobType.ANALYZE])
+        session.expire_all()
+    assert session.get(Job, j2.id).status == JobStatus.FAILED
+
+    j3 = job_queue.enqueue(session, JobType.ANALYZE, video_id=10, idempotency_key="analyze:10")
+    assert j3.id != j2.id
 
 
 def test_reap_expired_leases(session):

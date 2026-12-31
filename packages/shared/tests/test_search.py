@@ -7,15 +7,28 @@ from toklib_core.enums import NoteKind, TagKind, TagSource
 
 @pytest.fixture
 def db(tmp_path):
-    engine = make_engine(f"sqlite:///{tmp_path/'s.db'}")
+    engine = make_engine(f"sqlite:///{tmp_path / 's.db'}")
     Base.metadata.create_all(engine)
     session = sessionmaker(bind=engine, expire_on_commit=False)()
     with engine.connect() as conn:
         search_mod.ensure_fts(conn)
 
-    v1 = Video(url="u1", tiktok_id="7300000000000000001", caption="рецепт холодного фарша", author_username="cook", author_display="Кок")
-    v2 = Video(url="u2", tiktok_id="7300000000000000002", caption="тренировка на пресс", author_username="gymrat")
-    v3 = Video(url="u3", tiktok_id="7300000000000000003", caption="кот играет", author_username="cook")
+    v1 = Video(
+        url="u1",
+        tiktok_id="7300000000000000001",
+        caption="рецепт холодного фарша",
+        author_username="cook",
+        author_display="Кок",
+    )
+    v2 = Video(
+        url="u2",
+        tiktok_id="7300000000000000002",
+        caption="тренировка на пресс",
+        author_username="gymrat",
+    )
+    v3 = Video(
+        url="u3", tiktok_id="7300000000000000003", caption="кот играет", author_username="cook"
+    )
     session.add_all([v1, v2, v3])
     session.flush()
 
@@ -24,7 +37,15 @@ def db(tmp_path):
     session.flush()
     session.add(VideoTag(video_id=v1.id, tag_id=tag.id, source=TagSource.AI))
     session.add(Note(video_id=v1.id, kind=NoteKind.USER, text="попробовать в выходные"))
-    session.add(Analysis(video_id=v1.id, model="fake", prompt_version="v1", input_hash="h", summary="готовим фарш"))
+    session.add(
+        Analysis(
+            video_id=v1.id,
+            model="fake",
+            prompt_version="v1",
+            input_hash="h",
+            summary="готовим фарш",
+        )
+    )
 
     for v in (v1, v2, v3):
         session.commit()
@@ -56,6 +77,7 @@ def test_operator_author(db):
     engine, _ = db
     result = search_mod.search(engine, "author:cook")
     assert result["total"] == 2
+    assert search_mod.search(engine, "author:Cook")["total"] == 2
     assert search_mod.search(engine, "author:cook кот")["total"] == 1
 
 

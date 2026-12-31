@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import threading
+import time
 import traceback
 
 from toklib_core import queue as job_queue
@@ -32,19 +33,25 @@ class WorkerThread(threading.Thread):
             job_queue.reap_expired_leases(session, self.lease_seconds)
         finally:
             session.close()
+        last_reap = time.monotonic()
 
         while not self.stop_event.is_set():
             session = self.ctx.session()
             try:
                 # lazy_backlog (docs/07 §7.6): backlog-задачи — только в ночном окне
                 budgets = self.ctx.settings.ai.budgets
-                allow_backlog = (not budgets.lazy_backlog) or self.ctx.settings.ai.night_window.in_window(
-                    dt.datetime.now().astimezone()
-                )
+                allow_backlog = (
+                    not budgets.lazy_backlog
+                ) or self.ctx.settings.ai.night_window.in_window(dt.datetime.now().astimezone())
                 claim = job_queue.claim_next(
                     session, self.name, self.types, self.lease_seconds, allow_backlog=allow_backlog
                 )
                 if claim is None:
+                    # reaper lease не только на старте: воркер, умерший в середине задачи
+                    # (kill/OOM), иначе держит её «running» до рестарта процесса
+                    if time.monotonic() - last_reap >= 60.0:
+                        job_queue.reap_expired_leases(session, self.lease_seconds)
+                        last_reap = time.monotonic()
                     session.close()
                     self.stop_event.wait(self.poll_seconds)
                     continue
@@ -53,7 +60,13 @@ class WorkerThread(threading.Thread):
                 try:
                     outcome = dispatch(self.ctx, session, claim)
                 except Exception as exc:  # noqa: BLE001 — любая ошибка стадии → retry-механика
-                    log.error("задача %s#%s упала: %s\n%s", claim.type, claim.id, exc, traceback.format_exc(limit=3))
+                    log.error(
+                        "задача %s#%s упала: %s\n%s",
+                        claim.type,
+                        claim.id,
+                        exc,
+                        traceback.format_exc(limit=3),
+                    )
                     status = job_queue.fail(session, claim.id, str(exc))
                     if status == "dead":
                         handle_dead_letter(self.ctx, session, claim.type, claim.payload, str(exc))

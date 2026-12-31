@@ -43,3 +43,12 @@ def test_mark_dead_link():
     assert v.health == Health.DEAD
     assert v.media_mode == MediaMode.EMBED
     assert v.status == VideoStatus.READY
+
+
+def test_idempotent_retry_transitions():
+    v = make_video(VideoStatus.RESOLVING)
+    transition(v, VideoStatus.RESOLVING)
+    transition(v, VideoStatus.DOWNLOADING)
+    transition(v, VideoStatus.DOWNLOADING)
+    transition(v, VideoStatus.RESOLVING)
+    assert v.status == VideoStatus.RESOLVING

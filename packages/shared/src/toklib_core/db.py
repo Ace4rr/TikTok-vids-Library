@@ -68,7 +68,9 @@ class Video(Base):
     __tablename__ = "video"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    tiktok_id: Mapped[str | None] = mapped_column(String(32), unique=True)  # NULL у коротких ссылок до резолва
+    tiktok_id: Mapped[str | None] = mapped_column(
+        String(32), unique=True
+    )  # NULL у коротких ссылок до резолва
     url: Mapped[str] = mapped_column(String(512))
     save_count: Mapped[int] = mapped_column(Integer, default=1)  # дедуп: +1 при повторе (FR-1.4)
 
@@ -101,10 +103,18 @@ class Video(Base):
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
     notes: Mapped[list[Note]] = relationship(back_populates="video", cascade="all, delete-orphan")
-    transcript: Mapped[Transcript | None] = relationship(back_populates="video", cascade="all, delete-orphan")
-    analyses: Mapped[list[Analysis]] = relationship(back_populates="video", cascade="all, delete-orphan")
-    tag_rows: Mapped[list[VideoTag]] = relationship(back_populates="video", cascade="all, delete-orphan")
-    folder_rows: Mapped[list[VideoFolder]] = relationship(back_populates="video", cascade="all, delete-orphan")
+    transcript: Mapped[Transcript | None] = relationship(
+        back_populates="video", cascade="all, delete-orphan"
+    )
+    analyses: Mapped[list[Analysis]] = relationship(
+        back_populates="video", cascade="all, delete-orphan"
+    )
+    tag_rows: Mapped[list[VideoTag]] = relationship(
+        back_populates="video", cascade="all, delete-orphan"
+    )
+    folder_rows: Mapped[list[VideoFolder]] = relationship(
+        back_populates="video", cascade="all, delete-orphan"
+    )
 
 
 class Folder(Base):
@@ -112,21 +122,29 @@ class Folder(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     name: Mapped[str] = mapped_column(String(256))
-    parent_id: Mapped[int | None] = mapped_column(ForeignKey("folder.id"))  # вложенность ≤ 2 (FR-3.2)
+    parent_id: Mapped[int | None] = mapped_column(
+        ForeignKey("folder.id")
+    )  # вложенность ≤ 2 (FR-3.2)
     slug: Mapped[str] = mapped_column(String(256), default="")
     icon: Mapped[str | None] = mapped_column(String(32))
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
 
     children: Mapped[list[Folder]] = relationship(back_populates="parent")
     parent: Mapped[Folder | None] = relationship(back_populates="children", remote_side=[id])
-    video_rows: Mapped[list[VideoFolder]] = relationship(back_populates="folder", cascade="all, delete-orphan")
+    video_rows: Mapped[list[VideoFolder]] = relationship(
+        back_populates="folder", cascade="all, delete-orphan"
+    )
 
 
 class VideoFolder(Base):
     __tablename__ = "video_folder"
 
-    video_id: Mapped[int] = mapped_column(ForeignKey("video.id", ondelete="CASCADE"), primary_key=True)
-    folder_id: Mapped[int] = mapped_column(ForeignKey("folder.id", ondelete="CASCADE"), primary_key=True)
+    video_id: Mapped[int] = mapped_column(
+        ForeignKey("video.id", ondelete="CASCADE"), primary_key=True
+    )
+    folder_id: Mapped[int] = mapped_column(
+        ForeignKey("folder.id", ondelete="CASCADE"), primary_key=True
+    )
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
 
     video: Mapped[Video] = relationship(back_populates="folder_rows")
@@ -141,14 +159,18 @@ class Tag(Base):
     kind: Mapped[TagKind] = mapped_column(_enum(TagKind), default=TagKind.USER)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
 
-    video_rows: Mapped[list[VideoTag]] = relationship(back_populates="tag", cascade="all, delete-orphan")
+    video_rows: Mapped[list[VideoTag]] = relationship(
+        back_populates="tag", cascade="all, delete-orphan"
+    )
 
 
 class VideoTag(Base):
     __tablename__ = "video_tag"
     __table_args__ = (UniqueConstraint("video_id", "tag_id", name="uq_video_tag"),)
 
-    video_id: Mapped[int] = mapped_column(ForeignKey("video.id", ondelete="CASCADE"), primary_key=True)
+    video_id: Mapped[int] = mapped_column(
+        ForeignKey("video.id", ondelete="CASCADE"), primary_key=True
+    )
     tag_id: Mapped[int] = mapped_column(ForeignKey("tag.id", ondelete="CASCADE"), primary_key=True)
     source: Mapped[TagSource] = mapped_column(_enum(TagSource), default=TagSource.USER)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
@@ -174,10 +196,14 @@ class Note(Base):
 class Transcript(Base):
     __tablename__ = "transcript"
 
-    video_id: Mapped[int] = mapped_column(ForeignKey("video.id", ondelete="CASCADE"), primary_key=True)
+    video_id: Mapped[int] = mapped_column(
+        ForeignKey("video.id", ondelete="CASCADE"), primary_key=True
+    )
     language: Mapped[str | None] = mapped_column(String(8))
     model: Mapped[str | None] = mapped_column(String(128))
-    source: Mapped[TranscriptSource] = mapped_column(_enum(TranscriptSource), default=TranscriptSource.AI)
+    source: Mapped[TranscriptSource] = mapped_column(
+        _enum(TranscriptSource), default=TranscriptSource.AI
+    )
     segments: Mapped[list] = mapped_column(JSON, default=list)  # [{start,end,text}]
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
@@ -206,7 +232,9 @@ class Analysis(Base):
 
 class Embedding(Base):
     __tablename__ = "embedding"
-    __table_args__ = (UniqueConstraint("entity_type", "entity_id", "model_id", name="uq_embedding"),)
+    __table_args__ = (
+        UniqueConstraint("entity_type", "entity_id", "model_id", name="uq_embedding"),
+    )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     entity_type: Mapped[str] = mapped_column(String(32), default="video")

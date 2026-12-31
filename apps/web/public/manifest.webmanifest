@@ -1,10 +1,25 @@
 {
+  "id": "/",
   "name": "TokLib",
   "short_name": "TokLib",
   "description": "Личная библиотека сохранённых TikTok-видео",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
-  "background_color": "#111114",
+  "background_color": "#141415",
   "theme_color": "#fe2c55",
-  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ],
+  "share_target": {
+    "action": "/",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  }
 }

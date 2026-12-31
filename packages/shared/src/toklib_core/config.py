@@ -191,6 +191,10 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
     _apply_preset(settings, raw)
 
     settings.server.data_dir = data_dir
+    if env.get("TOKLIB_HOST"):
+        settings.server.host = env["TOKLIB_HOST"]
+    if env.get("TOKLIB_PORT"):
+        settings.server.port = int(env["TOKLIB_PORT"])
     if env.get("TOKLIB_TOKEN"):
         settings.server.token = env["TOKLIB_TOKEN"]
     if env.get("TOKLIB_DATABASE_URL"):
@@ -292,7 +296,9 @@ def _apply_preset(settings: Settings, raw: dict[str, Any]) -> None:
     if preset == "custom":
         return
     if preset not in _PRESET_FIELDS:
-        raise ValueError(f"ai.preset: неизвестный пресет {preset!r} (доступны: custom, {', '.join(sorted(_PRESET_FIELDS))})")
+        raise ValueError(
+            f"ai.preset: неизвестный пресет {preset!r} (доступны: custom, {', '.join(sorted(_PRESET_FIELDS))})"
+        )
     overrides = PRESETS[preset]
     applied: list[str] = []
     for dotted, value in overrides.items():
@@ -308,7 +314,9 @@ def _apply_preset(settings: Settings, raw: dict[str, Any]) -> None:
         import logging
 
         logging.getLogger("toklib.config").info(
-            "пресет %s подставил: %s (явно заданные значения не тронуты)", preset, ", ".join(applied)
+            "пресет %s подставил: %s (явно заданные значения не тронуты)",
+            preset,
+            ", ".join(applied),
         )
 
 

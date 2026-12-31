@@ -138,7 +138,11 @@ class AiRouter:
                 attempts += 1
                 total_attempts += 1
                 try:
-                    prompt = user_prompt if (attempt == 0 or not last_raw) else build_repair_prompt(last_raw, last_error)
+                    prompt = (
+                        user_prompt
+                        if (attempt == 0 or not last_raw)
+                        else build_repair_prompt(last_raw, last_error)
+                    )
                     raw = entry.provider.complete(SYSTEM_PROMPT, prompt)
                     last_raw = raw
                     data = extract_json(raw)
@@ -148,7 +152,9 @@ class AiRouter:
                 except Exception as exc:  # noqa: BLE001 — ошибка конкретного провайдера
                     last_error = str(exc)[:300]
                     entry.breaker.record_failure(dt.datetime.now(dt.UTC))
-                    log.warning("анализ %s попытка %d не удалась: %s", entry.provider.name, attempt + 1, exc)
+                    log.warning(
+                        "анализ %s попытка %d не удалась: %s", entry.provider.name, attempt + 1, exc
+                    )
                     continue
                 entry.breaker.record_success()
                 return AnalysisResult(

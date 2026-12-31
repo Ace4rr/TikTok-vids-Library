@@ -34,14 +34,18 @@ class SentenceTransformerEmbedder(Embedder):
     def embed(self, texts: list[str]) -> list[list[float]]:
         model = self._load()
         # e5 требует префиксов; для документов — "passage: "
-        prefixed = [t if t.lower().startswith(("passage:", "query:")) else f"passage: {t}" for t in texts]
+        prefixed = [
+            t if t.lower().startswith(("passage:", "query:")) else f"passage: {t}" for t in texts
+        ]
         vectors = model.encode(prefixed, batch_size=16, show_progress_bar=False)
         return [v.tolist() for v in vectors]
 
     def embed_query(self, texts: list[str]) -> list[list[float]]:
         model = self._load()
         # асимметричный e5: запросы — с префиксом "query: " (docs/08 §8.4)
-        prefixed = [t if t.lower().startswith(("query:", "passage:")) else f"query: {t}" for t in texts]
+        prefixed = [
+            t if t.lower().startswith(("query:", "passage:")) else f"query: {t}" for t in texts
+        ]
         vectors = model.encode(prefixed, batch_size=16, show_progress_bar=False)
         return [v.tolist() for v in vectors]
 
@@ -81,7 +85,9 @@ class OllamaEmbedder(OpenAiCompatEmbedder):
     name = "ollama_embed"
 
 
-def build_embedder(settings: EmbeddingsSettings, env: dict[str, str] | None = None) -> Embedder | None:
+def build_embedder(
+    settings: EmbeddingsSettings, env: dict[str, str] | None = None
+) -> Embedder | None:
     provider = (settings.provider or "").lower()
     if provider == "sentence_transformers":
         return SentenceTransformerEmbedder(settings)

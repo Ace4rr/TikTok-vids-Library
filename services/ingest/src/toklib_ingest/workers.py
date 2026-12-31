@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from sqlalchemy.orm import Session
 from toklib_core import queue as job_queue
 from toklib_core.config import Settings
-from toklib_core.db import InboxItem, Video, utcnow
+from toklib_core.db import Embedding, InboxItem, Video, utcnow
 from toklib_core.enums import (
     ErrorKind,
     Health,
@@ -43,7 +43,12 @@ log = logging.getLogger(__name__)
 PublishFn = Callable[[dict], None]
 PostResolveFn = Callable[[Session, Video], None]
 
-MIME_BY_EXT = {".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".mkv": "video/x-matroska"}
+MIME_BY_EXT = {
+    ".mp4": "video/mp4",
+    ".webm": "video/webm",
+    ".mov": "video/quicktime",
+    ".mkv": "video/x-matroska",
+}
 
 
 @dataclass
@@ -65,9 +70,17 @@ def _publish(ctx: IngestContext, video: Video) -> None:
             {
                 "kind": "video",
                 "video_id": video.id,
-                "status": str(video.status.value if hasattr(video.status, "value") else video.status),
-                "media_mode": str(video.media_mode.value if hasattr(video.media_mode, "value") else video.media_mode),
-                "health": str(video.health.value if hasattr(video.health, "value") else video.health),
+                "status": str(
+                    video.status.value if hasattr(video.status, "value") else video.status
+                ),
+                "media_mode": str(
+                    video.media_mode.value
+                    if hasattr(video.media_mode, "value")
+                    else video.media_mode
+                ),
+                "health": str(
+                    video.health.value if hasattr(video.health, "value") else video.health
+                ),
             }
         )
 
@@ -81,11 +94,18 @@ def _get_video(session: Session, job_payload: dict) -> Video | None:
 
 def _merge_duplicate(session: Session, video: Video, existing: Video) -> None:
     """Повторная ссылка на то же видео: счётчик +1, дубль удаляется (FR-1.4)."""
+    if existing.deleted_at is not None:
+        existing.deleted_at = None
+        existing.saved_at = utcnow()
     existing.save_count += 1
     for item in session.query(InboxItem).filter(InboxItem.video_id == video.id).all():
         item.status = InboxStatus.DUPLICATE
         item.video_id = existing.id
         item.updated_at = utcnow()
+    # embedding без FK на video — сироты недопустимы
+    session.query(Embedding).filter(
+        Embedding.entity_type == "video", Embedding.entity_id == video.id
+    ).delete()
     session.delete(video)
     session.commit()
 
@@ -101,7 +121,11 @@ def _resolve_short_links(session: Session, video: Video) -> tuple[str | None, Vi
     final_url = resolver_mod.follow_short_link(video.url)
     tiktok_id = resolver_mod.resolve_canonical_id(final_url)
     if tiktok_id:
-        existing = session.query(Video).filter(Video.tiktok_id == tiktok_id, Video.id != video.id).one_or_none()
+        existing = (
+            session.query(Video)
+            .filter(Video.tiktok_id == tiktok_id, Video.id != video.id)
+            .one_or_none()
+        )
         if existing:
             _merge_duplicate(session, video, existing)
             return tiktok_id, existing
@@ -126,7 +150,11 @@ def run_resolve_job(ctx: IngestContext, session: Session, payload: dict) -> str:
             ErrorKind.TRANSIENT,
             "не удалось раскрыть короткую ссылку в id видео",
         )
-    existing = session.query(Video).filter(Video.tiktok_id == tiktok_id, Video.id != video.id).one_or_none()
+    existing = (
+        session.query(Video)
+        .filter(Video.tiktok_id == tiktok_id, Video.id != video.id)
+        .one_or_none()
+    )
     if existing:
         _merge_duplicate(session, video, existing)
         return "duplicate"
@@ -147,14 +175,26 @@ def run_resolve_job(ctx: IngestContext, session: Session, payload: dict) -> str:
             return "dead"
         raise
 
-    for key in ("caption", "author_display", "author_username", "cover_url", "duration_sec", "published_at", "hashtags", "url"):
+    for key in (
+        "caption",
+        "author_display",
+        "author_username",
+        "cover_url",
+        "duration_sec",
+        "published_at",
+        "hashtags",
+        "url",
+    ):
         if fields.get(key) is not None:
             setattr(video, key, fields[key])
     video.health = Health.ALIVE
+    video.last_error = None
     session.commit()
 
     if fields.get("cover_url") and tiktok_id:
-        resolver_mod.download_cover(fields["cover_url"], canonical_cover_path(ctx.settings.server.data_dir, tiktok_id))
+        resolver_mod.download_cover(
+            fields["cover_url"], canonical_cover_path(ctx.settings.server.data_dir, tiktok_id)
+        )
 
     if ctx.post_resolve:
         try:
@@ -173,7 +213,9 @@ def run_resolve_job(ctx: IngestContext, session: Session, payload: dict) -> str:
     return "resolved"
 
 
-def _mark_items(session: Session, video: Video, status: InboxStatus, error: str | None = None) -> None:
+def _mark_items(
+    session: Session, video: Video, status: InboxStatus, error: str | None = None
+) -> None:
     for item in session.query(InboxItem).filter(InboxItem.video_id == video.id).all():
         item.status = status
         item.error = error
@@ -210,7 +252,9 @@ def run_download_job(ctx: IngestContext, session: Session, payload: dict) -> str
                 ErrorKind.TERMINAL,
                 "файл скачан, но tiktok_id не резолвнут — некуда канонизировать путь",
             )
-        target = canonical_media_path(data_dir, video.tiktok_id, ext=result.file_path.suffix or ".mp4")
+        target = canonical_media_path(
+            data_dir, video.tiktok_id, ext=result.file_path.suffix or ".mp4"
+        )
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(result.file_path), str(target))
         video.file_path = str(target)
@@ -222,6 +266,7 @@ def run_download_job(ctx: IngestContext, session: Session, payload: dict) -> str
             video.media_mode = MediaMode.EMBED
 
     shutil.rmtree(dest, ignore_errors=True)
+    video.last_error = None
 
     if video.media_mode == MediaMode.FILE:
         transition(video, VideoStatus.TRANSCRIBING)

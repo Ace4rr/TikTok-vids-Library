@@ -46,7 +46,9 @@ def _get_video(session: Session, payload: dict) -> Video | None:
     return session.get(Video, int(video_id))
 
 
-def handle_dead_letter(ctx: AppContext, session: Session, job_type: JobType, payload: dict, error: str) -> None:
+def handle_dead_letter(
+    ctx: AppContext, session: Session, job_type: JobType, payload: dict, error: str
+) -> None:
     """Исчерпание попыток: политика по стадиям — деградация, а не блокировка (NFR-2).
 
     - resolve → status=error (не удалось получить даже метаданные);
@@ -77,11 +79,11 @@ def handle_dead_letter(ctx: AppContext, session: Session, job_type: JobType, pay
         video.status = VideoStatus.ERROR
     session.commit()
     ctx.publish(
-        {"kind": "video", "video_id": video.id, "status": str(video.status), "media_mode": str(video.media_mode), "health": str(video.health)}
+        {
+            "kind": "video",
+            "video_id": video.id,
+            "status": str(video.status),
+            "media_mode": str(video.media_mode),
+            "health": str(video.health),
+        }
     )
-
-
-def reap_and_maintain(ctx: AppContext, session: Session, lease_seconds: int) -> None:
-    from toklib_core import queue as job_queue
-
-    job_queue.reap_expired_leases(session, lease_seconds)
